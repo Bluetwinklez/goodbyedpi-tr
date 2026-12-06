@@ -134,40 +134,74 @@ Describe 'Update-HizmetKomutu' {
 Describe 'Invoke-Kaldir' {
     It 'hizmet silinemediyse görevi veya dosyaları kaldırmaz' {
         Mock Assert-KurulumSilmeYolu { }
-        Mock Test-WinDivertKaydi { $false }
+        Mock Get-KurulumSurucusu { @() }
         Mock Remove-Hizmet { throw 'Silinmesi bekleniyor.' }
         Mock Get-BekciGorevi { throw 'Göreve dokunulmamalı.' }
-        Mock Remove-Item { throw 'Dosyalara dokunulmamalı.' }
+        Mock Remove-KurulumDizini { throw 'Dosyalara dokunulmamalı.' }
         { Invoke-Kaldir } | Should Throw 'Silinmesi bekleniyor.'
         Assert-MockCalled Get-BekciGorevi -Times 0 -Exactly -Scope It
-        Assert-MockCalled Remove-Item -Times 0 -Exactly -Scope It
+        Assert-MockCalled Remove-KurulumDizini -Times 0 -Exactly -Scope It
     }
-    It 'ortak sürücü kaydı varken bin klasörünü silmeye çalışmaz' {
-        $eskiKurulum = $Script:KurulumDizini
-        $eskiVeri = $Script:EskiVeriDizini
-        $eskiKisayol = $Script:Kisayol
-        $eskiAnahtar = $Script:KaldirmaAnahtari
+    function Invoke-GeciciKaldirma([scriptblock]$Govde) {
+        $eski = @($Script:KurulumDizini, $Script:EskiVeriDizini, $Script:Kisayol, $Script:KaldirmaAnahtari)
         $Script:KurulumDizini = Join-Path $TestDrive 'kaldirma'
         $Script:EskiVeriDizini = Join-Path $TestDrive 'eski-veri'
         $Script:Kisayol = Join-Path $TestDrive 'kisayol'
         $Script:KaldirmaAnahtari = Join-Path $TestDrive 'kaldirma-anahtari'
         try {
-            $bin = Join-Path $Script:KurulumDizini 'bin'
-            $veri = Join-Path $Script:KurulumDizini 'veri'
-            New-Item -ItemType Directory -Path $bin, $veri, $Script:EskiVeriDizini | Out-Null
+            New-Item -ItemType Directory -Path (Join-Path $Script:KurulumDizini 'bin'), (Join-Path $Script:KurulumDizini 'veri') -Force | Out-Null
+            & $Govde
+        } finally {
+            $Script:KurulumDizini, $Script:EskiVeriDizini, $Script:Kisayol, $Script:KaldirmaAnahtari = $eski
+        }
+    }
+    It 'başka araçların WinDivert kaydı varken de bin dahil kurulum dizinini tamamen siler' {
+        Invoke-GeciciKaldirma {
             Mock Assert-KurulumSilmeYolu { }
-            Mock Test-WinDivertKaydi { $true }
+            Mock Get-CimInstance { [pscustomobject]@{ Name = 'WinDivert'; PathName = '\??\C:\Baska\WinDivert64.sys' } }
             Mock Remove-Hizmet { $true }
             Mock Get-BekciGorevi { }
-            Mock Remove-Item { }
+            Mock Wait-KurulumSurucusuKalkar { throw 'Başka aracın sürücüsü beklenmemeli.' }
+            Mock Register-YenidenBaslatmadaSil { throw 'Yeniden başlatma gerekmemeli.' }
+            Mock Remove-KurulumDizini { Remove-Item -LiteralPath $Script:KurulumDizini -Recurse -Force; $true }
             Invoke-Kaldir
-            Assert-MockCalled Remove-Item -Times 1 -Exactly -Scope It
-            Assert-MockCalled Remove-Item -Times 1 -Exactly -Scope It -ParameterFilter { $LiteralPath -eq $veri }
+            Test-Path -LiteralPath $Script:KurulumDizini | Should Be $false
+            Assert-MockCalled Wait-KurulumSurucusuKalkar -Times 0 -Exactly -Scope It
+        }
+    }
+    It 'kendi sürücüsü yüklüyse kapanmasını bekler, silinemeyeni yeniden başlatmaya bırakır' {
+        Invoke-GeciciKaldirma {
+            Mock Assert-KurulumSilmeYolu { }
+            Mock Get-KurulumSurucusu { @([pscustomobject]@{ Name = 'WinDivert' }) }
+            Mock Wait-KurulumSurucusuKalkar { $false }
+            Mock Remove-Hizmet { $true }
+            Mock Get-BekciGorevi { }
+            Mock Uyari { }
+            Mock Remove-KurulumDizini { $false }
+            Mock Register-YenidenBaslatmadaSil { }
+            Invoke-Kaldir
+            Assert-MockCalled Wait-KurulumSurucusuKalkar -Times 1 -Exactly -Scope It
+            Assert-MockCalled Register-YenidenBaslatmadaSil -Times 1 -Exactly -Scope It -ParameterFilter { $Yol -eq $Script:KurulumDizini }
+            Assert-MockCalled Uyari -Scope It -ParameterFilter { $Metin -match 'yeniden başlatıldığında silinecek' }
+        }
+    }
+}
+
+Describe 'Get-KurulumSurucusu' {
+    It 'yalnızca bu kurulumun bin klasöründeki sürücü kayıtlarını döndürür' {
+        $eski = $Script:KurulumDizini
+        $Script:KurulumDizini = 'C:\Program Files\GoodbyeDPI-TR'
+        try {
+            Mock Get-CimInstance {
+                [pscustomobject]@{ Name = 'WinDivert'; PathName = '\??\c:\program files\goodbyedpi-tr\bin\WinDivert64.sys' }
+                [pscustomobject]@{ Name = 'WinDivert14'; PathName = 'C:\Program Files\GoodbyeDPI-TR-baska\bin\WinDivert64.sys' }
+                [pscustomobject]@{ Name = 'WinDivert1'; PathName = 'C:\Araclar\WinDivert64.sys' }
+            }
+            $s = @(Get-KurulumSurucusu)
+            $s.Count | Should Be 1
+            $s[0].Name | Should Be 'WinDivert'
         } finally {
-            $Script:KurulumDizini = $eskiKurulum
-            $Script:EskiVeriDizini = $eskiVeri
-            $Script:Kisayol = $eskiKisayol
-            $Script:KaldirmaAnahtari = $eskiAnahtar
+            $Script:KurulumDizini = $eski
         }
     }
 }
@@ -457,6 +491,13 @@ Describe 'Invoke-Kur' {
         { Invoke-Kur } | Should Throw 'Paket doğrulanamadı.'
         Assert-MockCalled Remove-Hizmet -Times 0 -Exactly -Scope It
     }
+    It 'eski GoodbyeDPI hizmeti varsa kaldir -Eski seçeneğini gösterir' {
+        Mock Get-Hizmet { if ($Ad -eq 'GoodbyeDPI') { [pscustomobject]@{ Status = 'Stopped' } } }
+        Mock Get-YabanciGdpiSurecleri { }
+        Mock Read-Ayarlar { throw 'Ayar okunmamalı.' }
+        { Invoke-Kur } | Should Throw 'kaldir -Eski'
+        Assert-MockCalled Read-Ayarlar -Times 0 -Exactly -Scope It
+    }
     It '<Asama> başarısızsa önceki dosyaları ve hizmet komutunu geri yükler' -TestCases @(
         @{ Asama = 'internet denetimi' },
         @{ Asama = 'bekçi kaydı' },
@@ -639,6 +680,10 @@ Describe 'Invoke-KilitliIslem' {
                 }
             } | Should Throw 'İlk işlem başarısız.'
             Invoke-KilitliIslem { 'Kilit bırakıldı.' } | Should Be 'Kilit bırakıldı.'
+            Test-Path -LiteralPath ($Script:KurulumDizini + '.lock') | Should Be $false
+            New-Item -ItemType Directory -Path $Script:KurulumDizini | Out-Null
+            Invoke-KilitliIslem { } | Out-Null
+            Test-Path -LiteralPath ($Script:KurulumDizini + '.lock') | Should Be $true
         } finally {
             $Script:KurulumDizini = $eskiDizin
         }
@@ -1161,6 +1206,29 @@ Describe 'DNS gecikme sıralaması' {
         $s.Kullanilabilir[1].Aday.Ad | Should Be 'Quad9 (filtresiz)'
         @($s.Kullanilamaz).Count | Should Be 1
         $s.Kullanilamaz[0].Aday.Ad | Should Be 'Yandex'
+    }
+    It 'son çare adayını daha hızlı olsa bile diğer kullanılabilir adayların arkasına koyar' {
+        Mock Resolve-UdpDns {
+            if ($Sunucu -eq '77.88.8.8') { return @('192.0.2.9') }
+            if ($Sunucu -eq '9.9.9.10') { Start-Sleep -Milliseconds 60; return @('192.0.2.9') }
+            @()
+        }
+        $s = Get-DnsSiralamasi @('a.example') 2
+        @($s.Kullanilabilir).Count | Should Be 2
+        $s.Kullanilabilir[0].Aday.Ad | Should Be 'Quad9 (filtresiz)'
+        $s.Kullanilabilir[1].Aday.Ad | Should Be 'Yandex'
+    }
+    It 'diğer adaylar kullanılamazsa son çare adayını seçer' {
+        Mock Resolve-UdpDns { if ($Sunucu -eq '77.88.8.8') { return @('192.0.2.9') }; @() }
+        $s = Get-DnsSiralamasi @('a.example') 2
+        (Select-DnsAdayi $s $null).Aday.Ad | Should Be 'Yandex'
+    }
+    It 'mevcut son çare sunucusunu başka aday kullanılabilirken histerezisle korumaz' {
+        $hizli = Yeni-Olcum 'Hizli' '1.1.1.1' 53 50
+        $sonCare = Yeni-Olcum 'SonCare' '2.2.2.2' 443 20
+        $sonCare.Aday.SonCare = $true
+        $secim = Select-DnsAdayi (Yeni-Siralama @($hizli, $sonCare)) ([pscustomobject]@{ V4 = '2.2.2.2'; Port = 443 })
+        $secim.Aday.Ad | Should Be 'Hizli'
     }
     It 'mevcut sunucu en iyiden yeterince yavaş değilse değiştirmez (histerezis)' {
         $hizli = Yeni-Olcum 'Hizli' '1.1.1.1' 53 50
@@ -1718,6 +1786,17 @@ Describe 'hiz -Indirme' {
         $kucuk.Basarili | Should Be $false
         $hata = Get-IndirmeOlcumuSonucu 'https://example.com/test.bin' '403|0.01|0.02|0.04|0.05|0.06|50000|5242880' 0
         $hata.Basarili | Should Be $false
+    }
+
+    It 'Invoke-IndirmeOlcumu yönlendirmeler dahil yalnızca HTTPS protokolüne izin verir' {
+        function Sahte-Curl { $script:CurlArgumanlari = @($args); '206|0.01|0.02|0.04|0.05|1.0|5000000|5242880' }
+        Mock Get-Curl { 'Sahte-Curl' }
+        Invoke-IndirmeOlcumu 'https://example.com/dosya.bin' | Out-Null
+        $a = $script:CurlArgumanlari
+        $a[0] | Should Be '--disable'
+        $a[[array]::IndexOf($a, '--proto') + 1] | Should Be '=https'
+        $a[[array]::IndexOf($a, '--proto-redir') + 1] | Should Be '=https'
+        $a[-1] | Should Be 'https://example.com/dosya.bin'
     }
 
     It 'Invoke-IndirmeHiz geçersiz URL verildiğinde curl çalıştırmadan reddeder' {

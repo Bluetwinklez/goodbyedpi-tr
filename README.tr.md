@@ -110,10 +110,32 @@ Tüm `hiz` kipleri **`-Json`** çıktısını destekler (yalnızca `-AB` yöneti
 - **İkili doğrulama:** Resmi `ValdikSS/GoodbyeDPI` arşivi ve içindeki her dosya sabitlenmiş SHA-256 özetleriyle doğrulanır.
 - **Kısıtlı kurulum klasörü:** Ayarlar ve günlük `C:\Program Files\GoodbyeDPI-TR\veri` altında tutulur (yalnızca yöneticiler yazabilir).
 - **Atomik JSON ve `.bak` yedeği:** Her ayar yazımında son geçerli nesne `.bak` dosyasında saklanır; ana dosya bozulursa yedekten uyarıyla okunur.
-- **Çakışma ve ortak sürücü koruması:** `bul` ve `kur`, başka `goodbyedpi.exe` süreçlerini veya eski `GoodbyeDPI` hizmetini izinsiz durdurmaz. `kaldir`, paylaşılan `WinDivert` kaydı varsa sürücüyü ve `bin` klasörünü korur.
+- **Çakışma ve ortak sürücü koruması:** `bul` ve `kur`, başka `goodbyedpi.exe` süreçlerini veya eski `GoodbyeDPI` hizmetini izinsiz durdurmaz. `kaldir` kendi hizmetini, görevini ve dosyalarını (`bin` dahil) siler; kullanımdaki dosyalar bir sonraki yeniden başlatmada silinir. Başka araçların WinDivert kayıtlarına dokunulmaz.
 - **Gizlilik korumalı teşhis (`rapor`):** Yalnızca sürüm, hizmet/bekçi durumu, profil, DNS sağlayıcı adı ve alan adı sayısını içerir; **IP adresi, kullanıcı adı, tam dosya yolu, hedef alan adı veya ham günlük içermez.**
 
 Ayrıntılar için [SECURITY.md](SECURITY.md) ve [SECURITY_AUDIT.md](SECURITY_AUDIT.md) dosyalarına bakın.
+
+---
+
+## Gizlilik
+
+GoodbyeDPI-TR telemetri göndermez, hesap gerektirmez. Bağlandığı adresler:
+
+| Adres | Ne zaman | Karşı taraf ne öğrenir |
+|---|---|---|
+| `github.com`, `objects.githubusercontent.com` | `kur`: sabitlenmiş GoodbyeDPI arşivinin indirilmesi | IP adresiniz |
+| `raw.githubusercontent.com` | `liste-guncelle` ve bekçinin günlük liste güncellemesi | IP adresiniz |
+| `api.github.com` | `durum` ve menü: yeni sürüm denetimi (`GDPI_TR_GUNCELLEME_DENETIMI=0` ile kapatılır) | IP adresiniz |
+| `ipinfo.io` | `bul`/`kur` (ve bekçinin yeniden taraması): bilinen profili önce denemek için İSS'in AS numarası | IP adresiniz ve İSS'iniz |
+| Quad9 `9.9.9.10`, OpenDNS `208.67.222.222`, Yandex `77.88.8.8` | `bul`, `kur`, `hiz -DnsSirala` ve bekçi: DNS adaylarının ölçümü | Test alan adları |
+| Seçilen DNS sunucusu | Hizmet çalıştığı sürece: listedeki alan adlarının DNS sorguları oraya yönlendirilir | Listedeki alan adları için her DNS sorgusu |
+| `1.1.1.1`, `8.8.8.8`, `94.140.14.140` (DNS-over-HTTPS) | `bul`: DPI ölçerken DNS engelini devre dışı bırakmak | Test alan adları |
+| Test hedefleri (ör. `discord.com`) | `test`, `bul`, `hiz` ve bekçinin bağlantı denetimi | Normal HTTPS bağlantısı |
+| `speed.cloudflare.com` veya `-IndirmeUrl` | Yalnızca `hiz -Indirme` | Normal HTTPS indirmesi |
+
+DNS seçimi: Quad9 (filtresiz) ve OpenDNS ölçülen gecikmeye göre tercih edilir. **Yandex yalnızca son çaredir**; diğerleri yanıt vermezse kullanılır, çünkü Rusya yargı yetkisi altında işletilir. Seçilen sağlayıcıyı `durum` gösterir.
+
+`rapor` yalnızca yerel dosya yazar, hiçbir yere göndermez. Ölçüm geçmişi (`hiz -Kaydet`) `%LOCALAPPDATA%\GoodbyeDPI-TR` altında kalır.
 
 ---
 

@@ -71,6 +71,22 @@ jobs:
           if ($betikSurumu -ne $etiketSurumu) {
             throw "Sürüm uyuşmazlığı: etiket '$env:GITHUB_REF_NAME' ama gdpi-tr.ps1 `$Script:Surum = '$betikSurumu'"
           }
+      - name: VM kanıt kapısını doğrula
+        shell: powershell
+        run: |
+          # Bir sürüm yalnızca docs/VM_TEST_CHECKLIST.md gerçek bir Windows VM'de geçtikten sonra yayımlanır.
+          $kanit = "docs/vm-kanit/$env:GITHUB_REF_NAME.md"
+          if (-not (Test-Path -LiteralPath $kanit)) {
+            throw "VM kanıtı yok: $kanit. docs/vm-kanit/README.md adımlarını izleyin."
+          }
+          $metin = Get-Content -LiteralPath $kanit -Raw -Encoding UTF8
+          $surum = $env:GITHUB_REF_NAME -replace '^v', ''
+          # Turkish letters are built from code points so the check does not depend on script file encoding.
+          $gecti = 'GE' + [char]0x00C7 + 'T' + [char]0x0130
+          $surumEtiketi = 'S' + [char]0x00FC + 'r' + [char]0x00FC + 'm'
+          if ($metin -notmatch "(?m)^Karar:[ \t]*$gecti[ \t]*\r?$") { throw "$kanit: 'Karar: GECTI' line missing." }
+          if ($metin -notmatch "(?m)^$($surumEtiketi):[ \t]*$([regex]::Escape($surum))[ \t]*\r?$") { throw "$kanit: version line is not $surum." }
+          if ($metin -match '- \[ \]') { throw "$kanit içinde işaretlenmemiş madde var." }
       - name: Paketle ve yayınla
         shell: powershell
         env:

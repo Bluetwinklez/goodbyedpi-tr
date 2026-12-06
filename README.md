@@ -36,13 +36,15 @@ Command names remain Turkish. Most read-only commands work without elevation.
 | Command | Elevation | Description |
 |---|---|---|
 | `.\gdpi-tr.ps1 bul` | Admin | Find the fastest safe profile and UDP DNS server |
+| `.\gdpi-tr.ps1 bul -Onizleme` | Admin | Search without saving; show the difference from the current settings |
 | `.\gdpi-tr.ps1 kur` | Admin | Install or upgrade the Windows service and watchdog |
-| `.\gdpi-tr.ps1 durum` | Admin | Show service, watchdog, profile, and live connectivity state |
+| `.\gdpi-tr.ps1 durum` | Admin | Show service, watchdog (with its last change), profile, live connectivity and available updates |
 | `.\gdpi-tr.ps1 durum -Json` | User | Structured status JSON without elevation or network tests |
 | `.\gdpi-tr.ps1 duraklat` | Admin | Pause the service persistently across reboots (`Disabled`) |
 | `.\gdpi-tr.ps1 devam` | Admin | Resume a paused service |
 | `.\gdpi-tr.ps1 doktor` | Admin | Scan for conflicting VPNs, antivirus, or other DPI tools |
 | `.\gdpi-tr.ps1 rapor` | User | Generate an offline, privacy-safe diagnostic JSON report |
+| `.\gdpi-tr.ps1 rapor -IssDahil` | User | Also include the saved ISP name and AS number (opt-in) |
 | `.\gdpi-tr.ps1 kaldir` | Admin | Uninstall the service, watchdog, and app files safely |
 | `.\gdpi-tr.ps1 kaldir -Eski` | Admin | Also remove a legacy `GoodbyeDPI` service |
 
@@ -68,8 +70,13 @@ All `hiz` modes support **`-Json`** for structured output (only `-AB` requires e
 | `.\gdpi-tr.ps1 alan-listele [-Json]` | User | List custom domains in `listeler/kullanici.txt` |
 | `.\gdpi-tr.ps1 alan-ekle -Hedef example.com` | Admin | Add a custom domain and safely reload the running service |
 | `.\gdpi-tr.ps1 alan-sil -Hedef example.com` | Admin | Remove a custom domain and safely reload the running service |
+| `.\gdpi-tr.ps1 kategori-listele [-Json]` | User | Show list categories (`sohbet`, `oyun`, `okuma`) and whether each is on |
+| `.\gdpi-tr.ps1 kategori-kapat -Kategori oyun` | Admin | Exclude a category from the active list (refused if a saved test target is in it) |
+| `.\gdpi-tr.ps1 kategori-ac -Kategori oyun` | Admin | Re-enable a category |
 
-> **Interactive menu (`GoodbyeDPI-TR.cmd`):** Options **1–10** cover setup, status, doctor, list refresh, uninstall, pause (**8**), resume (**9**), and privacy report (**10**). Option **11** opens the **Speed & Diagnostics submenu**, and option **12** opens the **Custom Domain List submenu**.
+> **Interactive menu (`GoodbyeDPI-TR.cmd`):** Options **1–10** cover setup, status, doctor, list refresh, uninstall, pause (**8**), resume (**9**), and privacy report (**10**). Option **11** opens the **Speed & Diagnostics submenu**, and option **12** opens the **Domain Lists submenu** (custom domains and categories).
+
+Set `GDPI_TR_GUNCELLEME_DENETIMI=0` to disable the release check in `durum` and the menu. The check only reports a newer version; it never downloads or installs anything.
 
 ---
 
@@ -100,10 +107,32 @@ A `SYSTEM` scheduled task (`GoodbyeDPI-TR Bekci`) monitors the service at startu
 
 - **Verified upstream binaries:** Official `ValdikSS/GoodbyeDPI` archives and each extracted binary are verified against pinned SHA-256 hashes during installation.
 - **Restricted installation path:** Configuration, binaries, and logs live under `C:\Program Files\GoodbyeDPI-TR` (administrator write-only), preventing standard users from tampering with `SYSTEM` tasks.
-- **No foreign process interference:** `bul` and `kur` refuse to stop or delete other GoodbyeDPI installations automatically. `kaldir` removes only GoodbyeDPI-TR's own service/files and preserves shared `WinDivert` drivers when another registration exists.
+- **No foreign process interference:** `bul` and `kur` refuse to stop or delete other GoodbyeDPI installations automatically. `kaldir` removes GoodbyeDPI-TR's own service, task and files (including `bin`); files still in use are scheduled for deletion at the next reboot. WinDivert registrations of other tools are never touched.
 - **Privacy-safe diagnostics (`rapor`):** Offline JSON report containing version, service/watchdog state, profile, DNS provider name, and domain count—never raw logs, usernames, full paths, IPs, or target domains.
 
 See [SECURITY.md](SECURITY.md) and [SECURITY_AUDIT.md](SECURITY_AUDIT.md) for details.
+
+---
+
+## Privacy
+
+GoodbyeDPI-TR has no telemetry and no account. It contacts these hosts:
+
+| Host | When | What it learns |
+|---|---|---|
+| `github.com`, `objects.githubusercontent.com` | `kur`: downloading the pinned GoodbyeDPI archive | Your IP address |
+| `raw.githubusercontent.com` | `liste-guncelle` and the watchdog's daily list update | Your IP address |
+| `api.github.com` | `durum` and the menu: checking for a newer release (disable with `GDPI_TR_GUNCELLEME_DENETIMI=0`) | Your IP address |
+| `ipinfo.io` | `bul`/`kur` (and watchdog re-scans): looking up your ISP's AS number to try its known profile first | Your IP address and ISP |
+| Quad9 `9.9.9.10`, OpenDNS `208.67.222.222`, Yandex `77.88.8.8` | `bul`, `kur`, `hiz -DnsSirala` and the watchdog: measuring DNS candidates | The test domain names |
+| The selected DNS server | Always while the service runs: GoodbyeDPI redirects DNS for listed domains there | Every DNS query for listed domains |
+| `1.1.1.1`, `8.8.8.8`, `94.140.14.140` (DNS-over-HTTPS) | `bul`: bypassing DNS blocking while measuring DPI | The test domain names |
+| Your test targets (e.g. `discord.com`) | `test`, `bul`, `hiz` and the watchdog's connectivity checks | Normal HTTPS connection |
+| `speed.cloudflare.com` or your `-IndirmeUrl` | Only `hiz -Indirme` | Normal HTTPS download |
+
+DNS choice: Quad9 (unfiltered) and OpenDNS are preferred by measured latency. **Yandex is used only as a last resort** when the others do not answer, because it is operated under Russian jurisdiction. The chosen provider is shown by `durum`.
+
+`rapor` writes a local file and sends nothing. Measurement history (`hiz -Kaydet`) stays in `%LOCALAPPDATA%\GoodbyeDPI-TR`.
 
 ---
 
@@ -113,6 +142,7 @@ See [SECURITY.md](SECURITY.md) and [SECURITY_AUDIT.md](SECURITY_AUDIT.md) for de
 - **ARM64 is not supported** (upstream WinDivert has no ARM64 driver).
 - Discord voice uses UDP, which GoodbyeDPI does not manipulate.
 - Profiles with `-q` block QUIC (HTTP/3) system-wide; browsers fall back to TCP.
+- WinDivert is a kernel driver; some anti-cheat systems may refuse to run while it is loaded. Use `duraklat` and reboot if a game will not start.
 - Automated Pester tests mock Windows services and drivers; real Windows VM verification is tracked in [docs/VM_TEST_CHECKLIST.md](docs/VM_TEST_CHECKLIST.md).
 
 ---

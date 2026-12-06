@@ -13,6 +13,7 @@
   Kullanım (yönetici PowerShell):
     .\gdpi-tr.ps1                 menü
     .\gdpi-tr.ps1 bul             çalışan profili ve DNS'i bul
+    .\gdpi-tr.ps1 bul -Onizleme   çalışan profili bul ama kaydetme; mevcut ayarla farkı göster
     .\gdpi-tr.ps1 kur             bulunan ayarla hizmet olarak kur
     .\gdpi-tr.ps1 kaldir [-Eski]  tamamen kaldır (-Eski: eski GoodbyeDPI hizmetini de)
     .\gdpi-tr.ps1 durum           hizmet, bekçi ve erişim durumu
@@ -20,6 +21,7 @@
     .\gdpi-tr.ps1 devam           duraklatılan hizmeti tekrar etkinleştir
     .\gdpi-tr.ps1 doktor          çakışan yazılım ve sorun taraması
     .\gdpi-tr.ps1 rapor           özel bilgileri içermeyen yerel teşhis JSON'u üret
+    .\gdpi-tr.ps1 rapor -IssDahil raporuna İSS adı ve AS numarasını da ekle (isteğe bağlı)
     .\gdpi-tr.ps1 test            hedef siteleri test et
     .\gdpi-tr.ps1 hiz [-Tekrar N] bağlantı aşamalarının sürelerini ölç (yönetici gerekmez)
     .\gdpi-tr.ps1 hiz -Kaydet     ölçümü kullanıcı klasörüne kaydet ve öncekiyle karşılaştır
@@ -31,13 +33,16 @@
     .\gdpi-tr.ps1 alan-listele    kullanici.txt içindeki özel alan adlarını listele (yönetici gerekmez)
     .\gdpi-tr.ps1 alan-ekle -Hedef ornek.com   özel listeye alan adı ekle ve etkinleştir
     .\gdpi-tr.ps1 alan-sil -Hedef ornek.com    özel listeden alan adı kaldır ve etkinleştir
+    .\gdpi-tr.ps1 kategori-listele              liste kategorilerini ve açık/kapalı durumunu göster
+    .\gdpi-tr.ps1 kategori-kapat -Kategori oyun  bir kategoriyi listeden çıkar ve etkinleştir
+    .\gdpi-tr.ps1 kategori-ac -Kategori oyun     kapatılan kategoriyi geri aç
     .\gdpi-tr.ps1 liste-guncelle  engelli alan adı listesini GitHub'dan güncelle
     .\gdpi-tr.ps1 bekci           bekçi görevinin çalıştırdığı denetim (elle gerekmez)
 #>
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('menu', 'bul', 'kur', 'kaldir', 'durum', 'duraklat', 'devam', 'doktor', 'test', 'liste-guncelle', 'bekci', 'rapor', 'hiz', 'alan-ekle', 'alan-sil', 'alan-listele')]
+    [ValidateSet('menu', 'bul', 'kur', 'kaldir', 'durum', 'duraklat', 'devam', 'doktor', 'test', 'liste-guncelle', 'bekci', 'rapor', 'hiz', 'alan-ekle', 'alan-sil', 'alan-listele', 'kategori-listele', 'kategori-ac', 'kategori-kapat')]
     [string]$Komut = 'menu',
     [switch]$Eski,
     [switch]$Genel,
@@ -51,7 +56,10 @@ param(
     [switch]$Oneriler,
     [switch]$AB,
     [switch]$Indirme,
-    [string[]]$IndirmeUrl
+    [string[]]$IndirmeUrl,
+    [string]$Kategori,
+    [switch]$IssDahil,
+    [switch]$Onizleme
 )
 
 $ErrorActionPreference = 'Stop'
@@ -59,7 +67,7 @@ $ProgressPreference = 'SilentlyContinue'   # PS 5.1'de ilerleme çubuğu indirme
 
 # --- Sabitler -------------------------------------------------------------
 
-$Script:Surum = '1.1.1'
+$Script:Surum = '1.2.0'
 $Script:HizmetAdi = 'GoodbyeDPI-TR'
 $Script:GorevAdi = 'GoodbyeDPI-TR Bekci'
 $Script:SistemDizini = [Environment]::SystemDirectory
@@ -71,12 +79,17 @@ $Script:VeriDizini = Join-Path $Script:KurulumDizini 'veri'
 $Script:EskiVeriDizini = Join-Path $env:ProgramData 'GoodbyeDPI-TR'   # 1.0.0
 $Script:AyarDosyasi = Join-Path $Script:VeriDizini 'ayarlar.json'
 $Script:BekciDosyasi = Join-Path $Script:VeriDizini 'bekci.json'
+$Script:KategoriDosyasi = Join-Path $Script:VeriDizini 'kategoriler.json'
+$Script:KategoriBasligi = '^\s*#\s*\[([A-Za-z0-9-]{1,32})\]\s*$'
 $Script:GunlukDosyasi = Join-Path $Script:VeriDizini 'bekci.log'
 $Script:KaynakDizini = $PSScriptRoot
 $Script:KaldirmaAnahtari = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GoodbyeDPI-TR'
 $Script:Kisayol = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\GoodbyeDPI-TR.lnk'
 $Script:ListeUrl = 'https://raw.githubusercontent.com/Bluetwinklez/goodbyedpi-tr/main/listeler/turkiye.txt'
 $Script:ProjeUrl = 'https://github.com/Bluetwinklez/goodbyedpi-tr'
+# Yeni sürüm denetimi (durum ve menü). GDPI_TR_GUNCELLEME_DENETIMI=0 ile kapatılır.
+$Script:SurumApiUrl = 'https://api.github.com/repos/Bluetwinklez/goodbyedpi-tr/releases/latest'
+$Script:SurumDenetlendi = $false
 
 # Resmi ValdikSS/GoodbyeDPI sürümü. Zip ve içindeki her dosyanın hash'i elle doğrulandı.
 $Script:Paket = @{
@@ -143,7 +156,8 @@ $Script:DnsAdaylari = @(
     # Türk Telekom hattında 2026-10 itibarıyla doğrulandı; AdGuard 5353 ve OpenDNS 5353 yanıt vermiyor.
     @{ Ad = 'Quad9 (filtresiz)'; V4 = '9.9.9.10';       V6 = '2620:fe::10';        Port = 9953 }
     @{ Ad = 'OpenDNS';           V4 = '208.67.222.222'; V6 = '2620:119:35::35';    Port = 443 }
-    @{ Ad = 'Yandex';            V4 = '77.88.8.8';      V6 = '2a02:6b8::feed:0ff'; Port = 1253 }
+    # Last resort only: chosen when no other candidate works, even if it is faster (privacy).
+    @{ Ad = 'Yandex';            V4 = '77.88.8.8';      V6 = '2a02:6b8::feed:0ff'; Port = 1253; SonCare = $true }
 )
 # Mevcut DNS sunucusu, en hızlının ortancasının bu çarpan + ms sınırı içindeyse değiştirilmez.
 $Script:DnsHisterezisCarpan = 1.2
@@ -210,6 +224,39 @@ function Get-Curl {
     $yol = Join-Path $Script:SistemDizini 'curl.exe'
     if (Test-Path $yol) { return $yol }
     return $null
+}
+
+function Get-YeniSurum {
+    # Yalnızca bildirir; hiçbir şey indirmez veya kurmaz. Her hata sessizce $null döner.
+    if ($env:GDPI_TR_GUNCELLEME_DENETIMI -eq '0') { return $null }
+    $curl = Get-Curl
+    if (-not $curl) { return $null }
+    $cikti = & $curl --disable -s --proto '=https' --max-redirs 0 --connect-timeout 3 -m 5 `
+        -A "GoodbyeDPI-TR/$Script:Surum" -H 'Accept: application/vnd.github+json' $Script:SurumApiUrl 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $cikti) { return $null }
+    return Get-YeniSurumSonucu (($cikti | Out-String)) $Script:Surum
+}
+
+function Get-YeniSurumSonucu([string]$Json, [string]$Mevcut) {
+    try {
+        $yanit = ConvertFrom-Json -InputObject $Json -ErrorAction Stop
+    } catch {
+        Write-Verbose "Sürüm yanıtı çözülemedi: $($_.Exception.Message)"
+        return $null
+    }
+    # Etiket katı biçimde doğrulanır; adres yanıttan değil etiketten kurulur.
+    $etiket = [string]$yanit.tag_name
+    if ($etiket -notmatch '^v(\d{1,4})\.(\d{1,4})\.(\d{1,4})$') { return $null }
+    $yeni = [version]('{0}.{1}.{2}' -f $Matches[1], $Matches[2], $Matches[3])
+    if ($yeni -le [version]$Mevcut) { return $null }
+    return [pscustomobject]@{ Surum = $etiket; Adres = "$Script:ProjeUrl/releases/tag/$etiket" }
+}
+
+function Show-YeniSurum {
+    if ($Script:SurumDenetlendi) { return }
+    $Script:SurumDenetlendi = $true
+    $yeni = Get-YeniSurum
+    if ($yeni) { Uyari "Yeni sürüm var: $($yeni.Surum) - $($yeni.Adres)" }
 }
 
 function ConvertFrom-JsonNesnesi([string]$Metin) {
@@ -284,16 +331,52 @@ function Test-AlanAdi([string]$Alan) {
     return $Alan -match '^(?=.{2,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$'
 }
 
-function Read-AlanAdlari([string[]]$Dosyalar) {
+function Read-AlanAdlari([string[]]$Dosyalar, [string[]]$KapaliKategoriler = @()) {
+    # "# [kategori]" satırı, sonraki alan adlarını bir sonraki başlığa kadar o kategoriye bağlar.
+    # Eski sürümler bu satırı yorum olarak okur; liste biçimi geriye uyumludur.
     $sonuc = New-Object System.Collections.Generic.List[string]
     foreach ($d in $Dosyalar) {
         if (-not (Test-Path $d)) { continue }
+        $kategori = $null
         foreach ($satir in Get-Content $d -Encoding UTF8) {
+            if ($satir -match $Script:KategoriBasligi) { $kategori = $Matches[1].ToLowerInvariant(); continue }
+            if ($kategori -and $KapaliKategoriler -contains $kategori) { continue }
             $s = ($satir -replace '#.*$', '').Trim().ToLowerInvariant()
             if ($s -and -not $sonuc.Contains($s)) { $sonuc.Add($s) }
         }
     }
     return $sonuc.ToArray()
+}
+
+function Get-ListeKategorileri([string[]]$Dosyalar) {
+    # Kategori adı -> alan adları. Başlıksız alan adları kategorisizdir ve her zaman açıktır.
+    $sonuc = [ordered]@{}
+    foreach ($d in $Dosyalar) {
+        if (-not (Test-Path $d)) { continue }
+        $kategori = $null
+        foreach ($satir in Get-Content $d -Encoding UTF8) {
+            if ($satir -match $Script:KategoriBasligi) {
+                $kategori = $Matches[1].ToLowerInvariant()
+                if (-not $sonuc.Contains($kategori)) { $sonuc[$kategori] = New-Object System.Collections.Generic.List[string] }
+                continue
+            }
+            $s = ($satir -replace '#.*$', '').Trim().ToLowerInvariant()
+            if ($kategori -and $s -and -not $sonuc[$kategori].Contains($s)) { $sonuc[$kategori].Add($s) }
+        }
+    }
+    return $sonuc
+}
+
+function Get-KapaliKategoriler {
+    # Bozuk veya eksik dosya hiçbir kategoriyi kapatmaz (güvenli varsayılan: tüm liste açık).
+    try {
+        $k = Read-Json $Script:KategoriDosyasi
+    } catch {
+        Uyari "Kategori ayarı okunamadı; tüm kategoriler açık kabul edildi: $($_.Exception.Message)"
+        return @()
+    }
+    if (-not $k -or -not ($k.PSObject.Properties.Name -contains 'kapali')) { return @() }
+    return @(@($k.kapali) | Where-Object { $_ -is [string] -and $_ -match '^[a-z0-9-]{1,32}$' } | Select-Object -Unique)
 }
 
 function Get-ListeDosyalari([string]$Kok) {
@@ -311,9 +394,11 @@ function Get-KurulumListeKopyalari([string]$Kaynak, [string]$Hedef) {
     }
 }
 
-function Write-Liste([string[]]$Kaynaklar, [string[]]$Ekler, [string]$Cikti) {
+function Write-Liste([string[]]$Kaynaklar, [string[]]$Ekler, [string]$Cikti, [string[]]$KapaliKategoriler) {
     # GoodbyeDPI'ın liste okuyucusu yorum satırı ve BOM tanımaz; temiz ASCII dosya üret.
-    $alanlar = @(Read-AlanAdlari $Kaynaklar) + @($Ekler | ForEach-Object { $_.ToLowerInvariant() })
+    # Kayıtlı hedefler (Ekler) kategori kapalı olsa da her zaman listeye girer.
+    if ($null -eq $KapaliKategoriler) { $KapaliKategoriler = @(Get-KapaliKategoriler) }
+    $alanlar = @(Read-AlanAdlari $Kaynaklar $KapaliKategoriler) + @($Ekler | ForEach-Object { $_.ToLowerInvariant() })
     $alanlar = @($alanlar | Where-Object { $_ -and $_.Length -ge 2 } | Select-Object -Unique)
     $gecersiz = @($alanlar | Where-Object { -not (Test-AlanAdi $_) })
     foreach ($g in $gecersiz) { Uyari "Geçersiz alan adı atlandı: $g" }
@@ -547,6 +632,7 @@ function Measure-DnsAdayi($Aday, [string[]]$Alanlar, [int]$Tekrar = 3) {
 
 function Get-DnsSiralamasi([string[]]$Hedefler, [int]$Tekrar = 3) {
     # Kullanılabilir adaylar ortanca gecikmeye göre sıralanır; eşitlikte aday listesindeki sıra korunur.
+    # SonCare adayları (gizlilik gerekçesiyle) her zaman diğerlerinin arkasına konur.
     $sira = 0
     $olcumler = @(foreach ($a in $Script:DnsAdaylari) {
         $o = Measure-DnsAdayi $a $Hedefler $Tekrar
@@ -554,7 +640,8 @@ function Get-DnsSiralamasi([string[]]$Hedefler, [int]$Tekrar = 3) {
         $o
     })
     return [pscustomobject]@{
-        Kullanilabilir = @($olcumler | Where-Object { $_.Kullanilabilir } | Sort-Object Ortanca, Sira)
+        Kullanilabilir = @($olcumler | Where-Object { $_.Kullanilabilir } |
+            Sort-Object @{ Expression = { [bool]$_.Aday.SonCare } }, Ortanca, Sira)
         Kullanilamaz = @($olcumler | Where-Object { -not $_.Kullanilabilir })
     }
 }
@@ -587,7 +674,10 @@ function Select-DnsAdayi($Siralama, $Mevcut) {
     $en = $iyi[0]
     if ($Mevcut) {
         $m = $iyi | Where-Object { $_.Aday.V4 -eq $Mevcut.V4 -and [int]$_.Aday.Port -eq [int]$Mevcut.Port } | Select-Object -First 1
-        if ($m -and $m.Ortanca -le ($en.Ortanca * $Script:DnsHisterezisCarpan + $Script:DnsHisterezisMs)) { return $m }
+        # Son çare adayı, başka bir aday kullanılabilir olduğunda histerezisle korunmaz.
+        $sonCareKorunmaz = $m -and $m.Aday.SonCare -and -not $en.Aday.SonCare
+        if ($m -and -not $sonCareKorunmaz -and
+            $m.Ortanca -le ($en.Ortanca * $Script:DnsHisterezisCarpan + $Script:DnsHisterezisMs)) { return $m }
     }
     return $en
 }
@@ -1013,7 +1103,9 @@ function Invoke-IndirmeOlcumu([string]$Url, [int]$Sure = $Script:IndirmeSureSn, 
     $curl = Get-Curl
     if (-not $curl) { throw 'Windows curl.exe bulunamadı (Windows 10 1803+ gerekir).' }
     $sonBayt = [Math]::Max(0, $EnFazlaBayt - 1)
-    $arg = @('--disable', '-s', '-L', '-o', 'NUL', '-w', $Script:HizBicimi,
+    # --proto/--proto-redir: yönlendirmeler dahil yalnızca HTTPS izinli (file://, http:// vb. reddedilir).
+    $arg = @('--disable', '-s', '-L', '--proto', '=https', '--proto-redir', '=https', '--max-redirs', '5',
+        '-o', 'NUL', '-w', $Script:HizBicimi,
         '--connect-timeout', '5', '-m', "$Sure", '--range', "0-$sonBayt", $Url)
     $cikti = & $curl @arg 2>$null
     return Get-IndirmeOlcumuSonucu $Url ([string]$cikti) $LASTEXITCODE
@@ -1416,6 +1508,42 @@ function Test-WinDivertKaydi {
     return [bool](Get-CimInstance Win32_SystemDriver -Filter "Name LIKE 'WinDivert%'")
 }
 
+function Get-KurulumSurucusu {
+    # Only WinDivert registrations whose driver file lives in this tool's bin folder.
+    # Registrations from other tools point to their own .sys files and are never touched.
+    $bin = $Script:KurulumDizini.TrimEnd('\') + '\bin\'
+    return @(Get-CimInstance Win32_SystemDriver -Filter "Name LIKE 'WinDivert%'" | Where-Object {
+        $yol = ([string]$_.PathName).Trim('"') -replace '^\\\?\?\\', '' -replace '^\\\\\?\\', ''
+        $yol.StartsWith($bin, [StringComparison]::OrdinalIgnoreCase)
+    })
+}
+
+function Wait-KurulumSurucusuKalkar([int]$Saniye = 15) {
+    # WinDivert marks its own service for deletion and unloads when the last handle closes.
+    $bitis = (Get-Date).AddSeconds($Saniye)
+    while ($true) {
+        if (@(Get-KurulumSurucusu).Count -eq 0) { return $true }
+        if ((Get-Date) -ge $bitis) { return $false }
+        Start-Sleep -Milliseconds 500
+    }
+}
+
+function Register-YenidenBaslatmadaSil([string]$Yol) {
+    # MoveFileEx(path, NULL, MOVEFILE_DELAY_UNTIL_REBOOT) deletes in-use files at the next boot.
+    if (-not ('GdpiTr.DosyaSil' -as [type])) {
+        Add-Type -Namespace GdpiTr -Name DosyaSil -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+public static extern bool MoveFileEx(string existing, string replacement, int flags);
+'@
+    }
+    $ogeler = @(Get-ChildItem -LiteralPath $Yol -Recurse -Force | Sort-Object { $_.FullName.Length } -Descending)
+    foreach ($oge in $ogeler + @(Get-Item -LiteralPath $Yol -Force)) {
+        if (-not [GdpiTr.DosyaSil]::MoveFileEx($oge.FullName, $null, 4)) {
+            throw "Yeniden başlatmada silme planlanamadı: $($oge.FullName)"
+        }
+    }
+}
+
 function Get-HizmetDnsAyari($Dns) {
     if ($null -eq $Dns) { return }
     $port = 0
@@ -1516,7 +1644,8 @@ function Read-BekciDurumu {
     $d = Read-Json $Script:BekciDosyasi
     if (-not $d) { $d = [pscustomobject]@{} }
     # Eski sürümün dosyasında olmayan alanlar da eklenir (PSCustomObject'e olmayan alan atanamaz).
-    foreach ($alan in 'ardisikHata', 'sonYenidenBul', 'durduruldu', 'durdurmaNedeni', 'sonListe', 'sonListeDeneme') {
+    foreach ($alan in 'ardisikHata', 'sonYenidenBul', 'durduruldu', 'durdurmaNedeni', 'sonListe', 'sonListeDeneme',
+        'sonCokusKurtarma', 'sonDegisiklik', 'sonDegisiklikNotu') {
         if (-not ($d.PSObject.Properties.Name -contains $alan)) {
             $d | Add-Member -NotePropertyName $alan -NotePropertyValue $(if ($alan -eq 'ardisikHata') { 0 } else { $null })
         }
@@ -1528,7 +1657,7 @@ function Read-BekciDurumu {
         $sayi = 0
     }
     $d.ardisikHata = [Math]::Min($sayi, 1000)
-    foreach ($alan in 'sonYenidenBul', 'durduruldu', 'sonListe') {
+    foreach ($alan in 'sonYenidenBul', 'durduruldu', 'sonListe', 'sonCokusKurtarma', 'sonDegisiklik') {
         if ($null -eq $d.$alan) { continue }
         if ($null -eq (ConvertTo-BekciZamani $d.$alan)) {
             Uyari "Bekçi tarih alanı geçersiz; sıfırlandı: $alan"
@@ -1541,7 +1670,26 @@ function Read-BekciDurumu {
         $d.durdurmaNedeni = $null
     }
     if (-not $d.durduruldu) { $d.durdurmaNedeni = $null }
+    if ($null -ne $d.sonDegisiklikNotu -and
+        ($d.sonDegisiklikNotu -isnot [string] -or $d.sonDegisiklikNotu.Length -gt 200)) {
+        $d.sonDegisiklikNotu = $null
+    }
+    if (-not $d.sonDegisiklik) { $d.sonDegisiklikNotu = $null }
     return $d
+}
+
+function Set-BekciDegisikligi($Durum, [string]$Not) {
+    # Bekçinin yaptığı son kalıcı değişiklik; durum komutu gösterir.
+    # Add-Member -Force: eski veya eksik durum nesnelerinde de alan oluşturulur.
+    $Durum | Add-Member -NotePropertyName 'sonDegisiklik' -NotePropertyValue (Get-Date).ToString('s') -Force
+    $Durum | Add-Member -NotePropertyName 'sonDegisiklikNotu' -NotePropertyValue $Not -Force
+}
+
+function Test-HizmetCokmus($Bilgi) {
+    # SCM, beklenmedik çıkışta 1067, hizmete özgü hata ile çıkışta 1066 kaydeder.
+    # Kullanıcının veya bekçinin düzgün durdurması 0 bırakır; hiç başlamamış hizmet 1077 bırakır.
+    return [bool]($Bilgi -and $Bilgi.StartMode -eq 'Auto' -and $Bilgi.State -ne 'Running' -and
+        [int]$Bilgi.ExitCode -in 1066, 1067)
 }
 
 function ConvertTo-BekciZamani($Zaman) {
@@ -1703,7 +1851,11 @@ function Invoke-Bul {
     }
 
     $eski = Get-Hizmet 'GoodbyeDPI'
-    if (($eski -and $eski.Status -ne 'Stopped') -or (Get-YabanciGdpiSurecleri)) {
+    if ($eski -and $eski.Status -ne 'Stopped') {
+        throw ("Eski 'GoodbyeDPI' hizmeti çalışıyor. Ölçümden önce kaldırın: menüde 7 veya " +
+            "'.\gdpi-tr.ps1 kaldir -Eski'.")
+    }
+    if (Get-YabanciGdpiSurecleri) {
         throw 'Başka bir GoodbyeDPI çalışıyor. Ölçümden önce o kurulumun kendi aracından durdurun.'
     }
     # Çalışan bir GoodbyeDPI ölçümü bozar: hizmet açıkken engel "yok" görünür.
@@ -1818,6 +1970,25 @@ function Invoke-Bul {
     } finally {
         if ($hizmetCalisiyordu -and (Get-Hizmet $Script:HizmetAdi)) { Start-Service $Script:HizmetAdi -ErrorAction SilentlyContinue }
     }
+}
+
+function Invoke-BulOnizleme([string[]]$Hedefler, [switch]$Genel) {
+    # Profil ve DNS aranır ama hiçbir ayar kaydedilmez, hizmet komutu değişmez.
+    $mevcut = Read-Ayarlar
+    $yeni = Invoke-Bul -Hedefler $Hedefler -Genel:$Genel -Kaydetme
+    if (-not $yeni) { return $null }
+    Baslik 'Önizleme (hiçbir ayar değişmedi)'
+    $dnsAdi = { param($a) if ($a -and $a.dns) { "$($a.dns.Ad) $($a.dns.V4):$($a.dns.Port)" } else { 'yönlendirme yok' } }
+    if ($mevcut) {
+        Yaz "  Profil: $($mevcut.profil) -> $($yeni.profil)"
+        Yaz "  DNS:    $(& $dnsAdi $mevcut) -> $(& $dnsAdi $yeni)"
+        if (Test-AyniAyar $mevcut $yeni) { Basari 'Önerilen ayar mevcut ayarla aynı.' } else { Uyari "Uygulamak için: .\gdpi-tr.ps1 kur -Hedef $($Hedefler -join ',')" }
+    } else {
+        Yaz "  Profil: $($yeni.profil)"
+        Yaz "  DNS:    $(& $dnsAdi $yeni)"
+        Uyari 'Kurmak için: .\gdpi-tr.ps1 kur'
+    }
+    return $yeni
 }
 
 function Get-KaldirmaDegerleri {
@@ -1954,8 +2125,12 @@ function Install-BekciGorevi {
 
 function Invoke-Kur {
     param([switch]$Genel, [string[]]$Hedefler, [switch]$YenidenBul)
-    if ((Get-Hizmet 'GoodbyeDPI') -or (Get-YabanciGdpiSurecleri)) {
-        throw 'Başka bir GoodbyeDPI kurulumu bulundu. Devam etmeden önce eski kurulumu kendi kaldırma aracından kaldırın.'
+    if (Get-Hizmet 'GoodbyeDPI') {
+        throw ("Eski 'GoodbyeDPI' hizmeti bulundu. Önce kaldırın: menüde 7 veya " +
+            "'.\gdpi-tr.ps1 kaldir -Eski'. Ardından kurulumu yeniden başlatın.")
+    }
+    if (Get-YabanciGdpiSurecleri) {
+        throw 'Başka bir GoodbyeDPI kurulumu çalışıyor. Devam etmeden önce onu kendi aracından durdurun veya kaldırın.'
     }
     $ayar = Read-Ayarlar
     if (-not $ayar -or $YenidenBul) {
@@ -2111,11 +2286,20 @@ function Assert-KurulumSilmeYolu {
     }
 }
 
+function Remove-KurulumDizini {
+    try {
+        Remove-Item -LiteralPath $Script:KurulumDizini -Recurse -Force
+        return $true
+    } catch {
+        Write-Verbose "Kurulum dizini tamamen silinemedi: $($_.Exception.Message)"
+        return $false
+    }
+}
+
 function Invoke-Kaldir {
     param([switch]$Eski)
     Baslik 'Kaldırma'
     Assert-KurulumSilmeYolu
-    $surucuVardi = Test-WinDivertKaydi
     if (Remove-Hizmet $Script:HizmetAdi) { Basari "$Script:HizmetAdi hizmeti kaldırıldı" } else { Yaz '  GoodbyeDPI-TR hizmeti yok.' }
     if (Get-BekciGorevi) {
         Unregister-ScheduledTask -TaskName $Script:GorevAdi -TaskPath '\' -Confirm:$false
@@ -2133,16 +2317,17 @@ function Invoke-Kaldir {
     }
     if (Test-Path -LiteralPath $Script:KurulumDizini) {
         Assert-KurulumSilmeYolu
-        $binKalsin = ($surucuVardi -or (Test-WinDivertKaydi)) -and
-            (Test-Path -LiteralPath (Join-Path $Script:KurulumDizini 'bin') -PathType Container)
-        if ($binKalsin) {
-            Get-ChildItem -LiteralPath $Script:KurulumDizini -Force |
-                Where-Object { $_.Name -ne 'bin' } |
-                ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
-            Uyari 'Paylaşılan WinDivert kaydı bulundu; sürücü ve bin klasörü korundu.'
-        } else {
-            Remove-Item -LiteralPath $Script:KurulumDizini -Recurse -Force
+        if (@(Get-KurulumSurucusu).Count -gt 0) {
+            Yaz '  WinDivert sürücüsünün kapanması bekleniyor...' 'DarkGray'
+            if (-not (Wait-KurulumSurucusuKalkar)) {
+                Uyari 'Bu kurulumun WinDivert sürücüsü hâlâ yüklü (başka bir program kullanıyor olabilir).'
+            }
+        }
+        if ((Remove-KurulumDizini) -or -not (Test-Path -LiteralPath $Script:KurulumDizini)) {
             Basari "Silindi: $Script:KurulumDizini"
+        } else {
+            Register-YenidenBaslatmadaSil $Script:KurulumDizini
+            Uyari "Kullanımdaki dosyalar bilgisayar yeniden başlatıldığında silinecek: $Script:KurulumDizini"
         }
     }
     if (Test-Path -LiteralPath $Script:EskiVeriDizini) {
@@ -2189,6 +2374,7 @@ function Get-DurumOzeti {
         Genel = $null
         AyarOkundu = $false
         SonOlcum = $null
+        BekciSonDegisiklik = $null
         Uyarilar = @()
         Hatalar = @()
     }
@@ -2218,6 +2404,14 @@ function Get-DurumOzeti {
         $sonuc.Hatalar += 'Kaydedilmiş ayarlar okunamadı veya doğrulanamadı.'
     }
     try {
+        $bekci = Read-BekciDurumu
+        if ($bekci.sonDegisiklik) {
+            $sonuc.BekciSonDegisiklik = [pscustomobject]@{ Zaman = [string]$bekci.sonDegisiklik; Not = $bekci.sonDegisiklikNotu }
+        }
+    } catch {
+        $sonuc.Hatalar += 'Bekçi durumu okunamadı.'
+    }
+    try {
         $olcumler = @(Read-OlcumGecmisi $uyarilar)
         if ($olcumler.Count -gt 0) { $sonuc.SonOlcum = $olcumler[$olcumler.Count - 1] }
     } catch {
@@ -2229,6 +2423,7 @@ function Get-DurumOzeti {
 
 function Invoke-Durum {
     Baslik 'Durum'
+    Show-YeniSurum
     $h = Get-Hizmet $Script:HizmetAdi
     $duraklatilmis = $h -and (Get-GdpiHizmetBilgisi).StartMode -eq 'Disabled'
     if ($h) { Yaz "  Hizmet: $($h.Status)" } else { Yaz '  Hizmet: kurulu değil' }
@@ -2237,6 +2432,12 @@ function Invoke-Durum {
     if ($g) {
         $bilgi = $g | Get-ScheduledTaskInfo
         Yaz "  Bekçi: $($g.State), son çalışma $($bilgi.LastRunTime)"
+        try {
+            $bekci = Read-BekciDurumu
+            if ($bekci.sonDegisiklik) { Yaz "  Bekçinin son değişikliği: $($bekci.sonDegisiklik) - $($bekci.sonDegisiklikNotu)" }
+        } catch {
+            Uyari "Bekçi durumu okunamadı: $($_.Exception.Message)"
+        }
     } else { Yaz '  Bekçi: kurulu değil' }
     $ayar = Read-Ayarlar
     if ($ayar) {
@@ -2258,6 +2459,7 @@ function Invoke-Durum {
 # Yerel ve gizlilik korumalı teşhis: ağ istekleri, servis değişikliği veya log dökümü yok.
 # Rapor; IP, DNS sunucu adresi, hedef alan adları, kullanıcı adı ve mutlak yol içermez.
 function Get-TaniRapor {
+    param([switch]$IssDahil)
     $ayar = $null
     $ayarGecerli = $true
     try { $ayar = Read-Ayarlar } catch { $ayarGecerli = $false }
@@ -2285,7 +2487,7 @@ function Get-TaniRapor {
         $kapsam = if ($ayar.genel) { 'all-traffic' } else { 'domain-list' }
     }
 
-    return [pscustomobject][ordered]@{
+    $rapor = [pscustomobject][ordered]@{
         reportSchemaVersion = 1
         generatedUtc = (Get-Date).ToUniversalTime().ToString('o')
         applicationVersion = $Script:Surum
@@ -2301,15 +2503,28 @@ function Get-TaniRapor {
         activeDomainCount = $listeSayisi
         watchdogLogPresent = [bool]$gunlukVar
     }
+    # İSS adı ve AS numarası yalnızca açıkça istenirse eklenir (kayıtlı ayardan; ağ isteği yok).
+    if ($IssDahil) {
+        $issAdi = $null; $issAsn = $null
+        if ($ayar) {
+            if ($ayar.iss -is [string] -and $ayar.iss.Length -le 100) { $issAdi = $ayar.iss }
+            if ([string]$ayar.asn -match '^\d{1,10}$') { $issAsn = [string]$ayar.asn }
+        }
+        $rapor | Add-Member -NotePropertyName ispName -NotePropertyValue $issAdi
+        $rapor | Add-Member -NotePropertyName ispAsn -NotePropertyValue $issAsn
+    }
+    return $rapor
 }
 
 function Invoke-Rapor {
+    param([switch]$IssDahil)
     # Kullanıcının geçici klasörüne yazar; SYSTEM veya yönetici yetkisi gerektirmez.
     $ad = 'GoodbyeDPI-TR-rapor-{0}-{1}.json' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), ([guid]::NewGuid().ToString('N').Substring(0, 8))
     $hedef = Join-Path ([IO.Path]::GetTempPath()) $ad
-    Get-TaniRapor | ConvertTo-Json -Depth 4 | Set-Content -Path $hedef -Encoding UTF8
+    Get-TaniRapor -IssDahil:$IssDahil | ConvertTo-Json -Depth 4 | Set-Content -Path $hedef -Encoding UTF8
     Basari "Teşhis raporu oluşturuldu: $hedef"
     Uyari 'Raporun içinde IP adresleri, hedef siteler veya ham günlükler bulunmaz.'
+    if ($IssDahil) { Uyari 'Rapor, isteğiniz üzerine İSS adı ve AS numarasını içerir.' }
 }
 
 function Invoke-Doktor {
@@ -2486,37 +2701,9 @@ function Get-KullaniciAlanlari {
     }
 }
 
-function Update-KullaniciListesi {
-    param(
-        [string[]]$Ekle = @(),
-        [string[]]$Sil = @()
-    )
-    $listeDizini = Join-Path $Script:KurulumDizini 'listeler'
-    if (-not (Test-Path -LiteralPath $listeDizini)) { throw 'GoodbyeDPI-TR kurulu değil.' }
-    $hedef = Join-Path $listeDizini 'kullanici.txt'
-    $birlesik = Join-Path $Script:KurulumDizini 'liste.txt'
-
-    $normEkle = @($Ekle | ForEach-Object { ([string]$_).Trim().ToLowerInvariant() } | Where-Object { $_ } | Select-Object -Unique)
-    $normSil = @($Sil | ForEach-Object { ([string]$_).Trim().ToLowerInvariant() } | Where-Object { $_ } | Select-Object -Unique)
-    foreach ($a in ($normEkle + $normSil)) {
-        if (-not (Test-AlanAdi $a)) { throw "Geçersiz alan adı: $a" }
-    }
-    if ($normEkle.Count -eq 0 -and $normSil.Count -eq 0) { throw 'En az bir alan adı belirtin (-Hedef ornek.com).' }
-
-    $mevcut = if (Test-Path -LiteralPath $hedef -PathType Leaf) { @(Read-AlanAdlari @($hedef)) } else { @() }
-    $yeni = New-Object 'System.Collections.Generic.List[string]'
-    foreach ($a in $mevcut) {
-        if ($normSil -notcontains $a) { $yeni.Add($a) }
-    }
-    foreach ($a in $normEkle) {
-        if (-not $yeni.Contains($a)) { $yeni.Add($a) }
-    }
-    $yeniDizi = @($yeni | Sort-Object -Unique)
-    $mevcutDizi = @($mevcut | Sort-Object -Unique)
-    if (($yeniDizi -join "`n") -eq ($mevcutDizi -join "`n")) { return $false }
-
-    $ayar = Read-Ayarlar
-    $ekler = @(); if ($ayar) { $ekler = @($ayar.hedefler) }
+function Invoke-ListeIslemi([string[]]$Yollar, [string]$HataBasligi, [scriptblock]$Hazirla) {
+    # Dosyaları geçici kopyalara hazırlar, hizmeti durdurur, hepsini değiştirir ve yeniden başlatır.
+    # Herhangi bir adım başarısız olursa dosyalar ve hizmet önceki durumuna döndürülür.
     $hizmet = Get-Hizmet $Script:HizmetAdi
     if ($hizmet -and $hizmet.Status -notin 'Running', 'Stopped') {
         throw "Hizmet kararlı bir durumda değil ($($hizmet.Status)); liste güncellenmedi."
@@ -2528,17 +2715,13 @@ function Update-KullaniciListesi {
     }
 
     $kimlik = [Guid]::NewGuid().ToString('N')
-    $dosyalar = foreach ($yol in $hedef, $birlesik) {
+    $dosyalar = @(foreach ($yol in $Yollar) {
         [pscustomobject]@{ Hedef = $yol; Gecici = "$yol.$kimlik.tmp"; Yedek = "$yol.$kimlik.bak"; Degisti = $false }
-    }
+    })
     $durdurmaDenendi = $false
     $yedekleriTut = $false
     try {
-        $icerik = @('# Kullanıcı özel alan adı listesi (GoodbyeDPI-TR)') + $yeniDizi
-        [IO.File]::WriteAllText($dosyalar[0].Gecici, ($icerik -join "`r`n") + "`r`n", [Text.UTF8Encoding]::new($false))
-        $kaynaklar = @(Get-ListeDosyalari $Script:KurulumDizini | Where-Object { $_ -ne $hedef })
-        $kaynaklar += $dosyalar[0].Gecici
-        Write-Liste $kaynaklar $ekler $dosyalar[1].Gecici | Out-Null
+        & $Hazirla $dosyalar
 
         if ($yenidenBaslat) {
             $durdurmaDenendi = $true
@@ -2582,7 +2765,7 @@ function Update-KullaniciListesi {
             }
         } catch {
             $yedekleriTut = $true
-            throw "Özel liste güncellenemedi: $($ilkHata.Exception.Message) Geri alma başarısız: $($_.Exception.Message)"
+            throw "$($HataBasligi): $($ilkHata.Exception.Message) Geri alma başarısız: $($_.Exception.Message)"
         }
         throw $ilkHata
     } finally {
@@ -2597,6 +2780,120 @@ function Update-KullaniciListesi {
         }
     }
     return $true
+}
+
+function Update-KullaniciListesi {
+    param(
+        [string[]]$Ekle = @(),
+        [string[]]$Sil = @()
+    )
+    $listeDizini = Join-Path $Script:KurulumDizini 'listeler'
+    if (-not (Test-Path -LiteralPath $listeDizini)) { throw 'GoodbyeDPI-TR kurulu değil.' }
+    $hedef = Join-Path $listeDizini 'kullanici.txt'
+    $birlesik = Join-Path $Script:KurulumDizini 'liste.txt'
+
+    $normEkle = @($Ekle | ForEach-Object { ([string]$_).Trim().ToLowerInvariant() } | Where-Object { $_ } | Select-Object -Unique)
+    $normSil = @($Sil | ForEach-Object { ([string]$_).Trim().ToLowerInvariant() } | Where-Object { $_ } | Select-Object -Unique)
+    foreach ($a in ($normEkle + $normSil)) {
+        if (-not (Test-AlanAdi $a)) { throw "Geçersiz alan adı: $a" }
+    }
+    if ($normEkle.Count -eq 0 -and $normSil.Count -eq 0) { throw 'En az bir alan adı belirtin (-Hedef ornek.com).' }
+
+    $mevcut = if (Test-Path -LiteralPath $hedef -PathType Leaf) { @(Read-AlanAdlari @($hedef)) } else { @() }
+    $yeni = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($a in $mevcut) {
+        if ($normSil -notcontains $a) { $yeni.Add($a) }
+    }
+    foreach ($a in $normEkle) {
+        if (-not $yeni.Contains($a)) { $yeni.Add($a) }
+    }
+    $yeniDizi = @($yeni | Sort-Object -Unique)
+    $mevcutDizi = @($mevcut | Sort-Object -Unique)
+    if (($yeniDizi -join "`n") -eq ($mevcutDizi -join "`n")) { return $false }
+
+    $ayar = Read-Ayarlar
+    $ekler = @(); if ($ayar) { $ekler = @($ayar.hedefler) }
+    # Betik bloğu çağıranın değişkenlerini ($hedef, $yeniDizi, $ekler) dinamik kapsamla okur.
+    Invoke-ListeIslemi @($hedef, $birlesik) 'Özel liste güncellenemedi' {
+        param($Dosyalar)
+        $icerik = @('# Kullanıcı özel alan adı listesi (GoodbyeDPI-TR)') + $yeniDizi
+        [IO.File]::WriteAllText($Dosyalar[0].Gecici, ($icerik -join "`r`n") + "`r`n", [Text.UTF8Encoding]::new($false))
+        $kaynaklar = @(Get-ListeDosyalari $Script:KurulumDizini | Where-Object { $_ -ne $hedef })
+        $kaynaklar += $Dosyalar[0].Gecici
+        Write-Liste $kaynaklar $ekler $Dosyalar[1].Gecici | Out-Null
+    } | Out-Null
+    return $true
+}
+
+function Get-KategoriDurumu {
+    $kok = if (Test-Path -LiteralPath (Join-Path $Script:KurulumDizini 'listeler')) { $Script:KurulumDizini } else { $Script:KaynakDizini }
+    $kategoriler = Get-ListeKategorileri (Get-ListeDosyalari $kok)
+    $kapali = @(Get-KapaliKategoriler)
+    return @(foreach ($ad in $kategoriler.Keys) {
+        [pscustomobject]@{ Ad = $ad; AlanSayisi = $kategoriler[$ad].Count; Acik = ($kapali -notcontains $ad) }
+    })
+}
+
+function Invoke-KategoriListele {
+    Baslik 'Liste kategorileri'
+    $durum = @(Get-KategoriDurumu)
+    if ($durum.Count -eq 0) { Yaz '  Listede kategori yok.' 'DarkGray' }
+    foreach ($k in $durum) {
+        $hal = if ($k.Acik) { 'açık' } else { 'kapalı' }
+        Yaz ('  {0,-12} {1,4} alan adı  {2}' -f $k.Ad, $k.AlanSayisi, $hal)
+    }
+    Yaz '  Kayıtlı test hedefleri ve kullanici.txt kategoriden bağımsız olarak her zaman açıktır.' 'DarkGray'
+    return $durum
+}
+
+function Set-KategoriDurumu([string]$Ad, [bool]$Acik) {
+    $listeDizini = Join-Path $Script:KurulumDizini 'listeler'
+    if (-not (Test-Path -LiteralPath $listeDizini)) { throw 'GoodbyeDPI-TR kurulu değil.' }
+    $ad = ([string]$Ad).Trim().ToLowerInvariant()
+    if ($ad -notmatch '^[a-z0-9-]{1,32}$') { throw "Geçersiz kategori adı: $Ad" }
+    $kategoriler = Get-ListeKategorileri (Get-ListeDosyalari $Script:KurulumDizini)
+    if (-not $kategoriler.Contains($ad)) {
+        throw "Bilinmeyen kategori: $ad. Mevcut kategoriler: $(@($kategoriler.Keys) -join ', ')"
+    }
+    $kapali = @(Get-KapaliKategoriler)
+    $ayar = Read-Ayarlar
+    $ekler = @(); if ($ayar) { $ekler = @($ayar.hedefler) }
+    if ($Acik) {
+        if ($kapali -notcontains $ad) { return $false }
+        $yeniKapali = @($kapali | Where-Object { $_ -ne $ad })
+    } else {
+        if ($kapali -contains $ad) { return $false }
+        # Bekçi kayıtlı hedefleri denetler; onların kategorisi kapatılırsa sonuç yanıltıcı olur.
+        $cakisan = @(foreach ($h in $ekler) {
+            $k = ([string]$h).ToLowerInvariant()
+            if (@($kategoriler[$ad] | Where-Object { $k -eq $_ -or $k.EndsWith(".$_") }).Count -gt 0) { $k }
+        })
+        if ($cakisan.Count -gt 0) {
+            throw ("Kayıtlı test hedefi bu kategoride: $($cakisan -join ', '). " +
+                'Önce başka hedeflerle yeniden kurun (kur -Hedef ornek.com).')
+        }
+        $yeniKapali = @($kapali) + $ad
+    }
+    $birlesik = Join-Path $Script:KurulumDizini 'liste.txt'
+    $kategoriDosyasi = $Script:KategoriDosyasi
+    # Betik bloğu çağıranın değişkenlerini ($yeniKapali, $ekler) dinamik kapsamla okur.
+    Invoke-ListeIslemi @($kategoriDosyasi, $birlesik) 'Kategori ayarı değiştirilemedi' {
+        param($Dosyalar)
+        $json = [pscustomobject]@{ kapali = [string[]]@($yeniKapali) } | ConvertTo-Json -Depth 3
+        [IO.File]::WriteAllText($Dosyalar[0].Gecici, $json, [Text.UTF8Encoding]::new($false))
+        Write-Liste (Get-ListeDosyalari $Script:KurulumDizini) $ekler $Dosyalar[1].Gecici ([string[]]@($yeniKapali)) | Out-Null
+    } | Out-Null
+    return $true
+}
+
+function Invoke-KategoriAc([string]$Ad) {
+    Baslik 'Kategori açma'
+    if (Set-KategoriDurumu $Ad $true) { Basari "Kategori açıldı: $Ad. Hizmet çalışıyorsa yeniden başlatıldı." } else { Basari "Kategori zaten açık: $Ad" }
+}
+
+function Invoke-KategoriKapat([string]$Ad) {
+    Baslik 'Kategori kapatma'
+    if (Set-KategoriDurumu $Ad $false) { Basari "Kategori kapatıldı: $Ad. Hizmet çalışıyorsa yeniden başlatıldı." } else { Basari "Kategori zaten kapalı: $Ad" }
 }
 
 function Invoke-AlanListele {
@@ -2632,12 +2929,20 @@ function Invoke-Bekci {
     # Bekçi görevi tarafından çalıştırılır. Sessizdir, bekci.log'a yazar.
     $Script:Sessiz = $true
     $hizmet = Get-Hizmet $Script:HizmetAdi
-    if (-not $hizmet -or (Get-GdpiHizmetBilgisi).StartMode -eq 'Disabled') { return }
+    if (-not $hizmet) { return }
+    $hizmetBilgisi = Get-GdpiHizmetBilgisi
+    if ($hizmetBilgisi.StartMode -eq 'Disabled') { return }
     $ayar = Read-Ayarlar
     if (-not $ayar) { return }
     $durum = Read-BekciDurumu
-    # Yalnızca bekçinin kendisinin durdurduğu hizmeti otomatik kurtar.
-    if ($hizmet.Status -eq 'Stopped' -and -not $durum.durduruldu) { return }
+    # Bekçinin durdurduğu hizmeti ve çöken (SCM kurtarma denemeleri tükenmiş) hizmeti kurtar.
+    # Kullanıcının elle durdurduğu hizmete dokunma. Çöken hizmet en çok saatte bir başlatılır.
+    $cokusKurtarma = $false
+    if ($hizmet.Status -eq 'Stopped' -and -not $durum.durduruldu) {
+        if (-not (Test-HizmetCokmus $hizmetBilgisi) -or
+            -not (Test-SureGecti $durum.sonCokusKurtarma (New-TimeSpan -Hours 1))) { return }
+        $cokusKurtarma = $true
+    }
     if ($hizmet.Status -ne 'Running' -and $durum.durduruldu -and $durum.durdurmaNedeni -eq 'internet' -and
         -not (Test-SureGecti $durum.durduruldu $Script:YenidenBulAraligi)) { return }
     $kaydet = { Save-Json $durum $Script:BekciDosyasi }
@@ -2659,10 +2964,13 @@ function Invoke-Bekci {
             Update-HizmetKomutu $ayar
             $durum.durduruldu = $null
             $durum.durdurmaNedeni = $null
+            Set-BekciDegisikligi $durum "DNS değiştirildi: $($yeni.Ad)"
             Yaz "DNS değiştirildi: $($yeni.Ad)"
         } else {
             Stop-Hizmet $Script:HizmetAdi
-            $durum.durduruldu = (Get-Date).ToString('s'); $durum.durdurmaNedeni = 'dns'; & $kaydet
+            $durum.durduruldu = (Get-Date).ToString('s'); $durum.durdurmaNedeni = 'dns'
+            Set-BekciDegisikligi $durum 'DNS sunucusuna ulaşılamadığı için hizmet durduruldu.'
+            & $kaydet
             Yaz 'Hiçbir DNS sunucusuna ulaşılamıyor; internet kesilmesin diye hizmet durduruldu.'
             return
         }
@@ -2672,6 +2980,13 @@ function Invoke-Bekci {
     #    hemen; hizmet interneti bozduğu için durdurulduysa bekleme süresi dolunca.
     $h = Get-Hizmet $Script:HizmetAdi
     if ($h.Status -ne 'Running') {
+        if ($cokusKurtarma) {
+            # Başlatma başarısız olsa da bir saat beklensin diye önce kaydedilir.
+            $durum | Add-Member -NotePropertyName 'sonCokusKurtarma' -NotePropertyValue (Get-Date).ToString('s') -Force
+            Set-BekciDegisikligi $durum 'Çöken hizmet yeniden başlatıldı.'
+            & $kaydet
+            Yaz "Hizmet beklenmedik şekilde durmuştu (çıkış kodu $($hizmetBilgisi.ExitCode)); yeniden başlatılıyor."
+        }
         # Neden bilinmiyorsa (1.1.0'dan kalan kayıt) açılır; interneti bozarsa 3. adım yeniden durdurur.
         Start-Service $Script:HizmetAdi
         if (-not (Wait-HizmetDurumu $Script:HizmetAdi 'Running')) { throw 'Hizmet yeniden başlatılamadı.' }
@@ -2692,6 +3007,7 @@ function Invoke-Bekci {
         }
         Yaz 'Hizmet interneti bozuyordu; durduruldu.'
         $durum.durduruldu = (Get-Date).ToString('s'); $durum.durdurmaNedeni = 'internet'
+        Set-BekciDegisikligi $durum 'Hizmet interneti bozduğu için durduruldu.'
         $durum.ardisikHata = 99   # yeniden profil aramayı tetikle
     }
 
@@ -2710,6 +3026,7 @@ function Invoke-Bekci {
                 Yaz 'Profil yeniden arandı; mevcut profil ve DNS korundu, hizmet yeniden başlatılmadı.'
             } else {
                 Update-HizmetKomutu $yeni
+                Set-BekciDegisikligi $durum "Yeni profil uygulandı: $($yeni.profil)"
                 Yaz "Yeni profil uygulandı: $($yeni.profil)"
             }
             $durum.ardisikHata = 0
@@ -2748,6 +3065,14 @@ function Invoke-KilitliIslem([scriptblock]$Islem, [switch]$Bekci) {
         & $Islem
     } finally {
         $kilit.Dispose()
+        # Kaldırmadan sonra kilit dosyası Program Files içinde artık kalmasın.
+        if (-not (Test-Path -LiteralPath $Script:KurulumDizini)) {
+            try {
+                [IO.File]::Delete($yol)
+            } catch [IO.IOException] {
+                Write-Verbose "Kilit dosyası silinemedi (başka bir işlem açmış olabilir): $yol"
+            }
+        }
     }
 }
 
@@ -2782,10 +3107,13 @@ function Show-HizMenu {
 function Show-AlanMenu {
     while ($true) {
         Yaz ''
-        Yaz 'Özel Alan Adı Listesi' 'Cyan'
+        Yaz 'Alan Adı Listeleri' 'Cyan'
         Yaz '  1) Özel alan adlarını listele'
         Yaz '  2) Alan adı ekle'
         Yaz '  3) Alan adı kaldır'
+        Yaz '  4) Kategorileri listele'
+        Yaz '  5) Kategori aç'
+        Yaz '  6) Kategori kapat'
         Yaz '  0) Ana menüye dön'
         $sec = Read-Host 'Seçim'
         try {
@@ -2799,6 +3127,15 @@ function Show-AlanMenu {
                     $g = Read-Host 'Kaldırılacak alan adı (ör. ornek.com)'
                     if ($g) { Invoke-KilitliIslem { Invoke-AlanSil @($g) } }
                 }
+                '4' { Invoke-KategoriListele | Out-Null }
+                '5' {
+                    $g = Read-Host 'Açılacak kategori (ör. oyun)'
+                    if ($g) { Invoke-KilitliIslem { Invoke-KategoriAc $g } }
+                }
+                '6' {
+                    $g = Read-Host 'Kapatılacak kategori (ör. oyun)'
+                    if ($g) { Invoke-KilitliIslem { Invoke-KategoriKapat $g } }
+                }
                 '0' { return }
             }
         } catch {
@@ -2811,6 +3148,7 @@ function Show-Menu {
     while ($true) {
         Yaz ''
         Yaz "GoodbyeDPI-TR $Script:Surum" 'Cyan'
+        Show-YeniSurum
         Yaz '  1) Çalışan ayarı bul ve kur (önerilen)'
         Yaz '  2) Yalnızca çalışan ayarı bul'
         Yaz '  3) Durum ve erişim testi'
@@ -2822,7 +3160,7 @@ function Show-Menu {
         Yaz '  9) Devam et'
         Yaz '  10) Gizlilik korumalı teşhis raporu oluştur'
         Yaz '  11) Hız ve teşhis menüsü (ölçüm, A/B, DNS, öneriler, indirme)'
-        Yaz '  12) Özel alan adı listesi (ekle / sil / listele)'
+        Yaz '  12) Alan adı listeleri (özel liste, kategoriler)'
         Yaz '  0) Çıkış'
         $s = Read-Host 'Seçim'
         try {
@@ -2856,9 +3194,14 @@ function Main {
     if (-not $Script:Hedefler) { $Script:Hedefler = $Script:VarsayilanHedefler }
 
     if ($Json) {
-        if ($Komut -notin @('durum', 'hiz', 'alan-listele')) {
-            [Console]::Error.WriteLine('-Json yalnızca durum, hiz ve alan-listele komutlarında kullanılabilir.')
+        if ($Komut -notin @('durum', 'hiz', 'alan-listele', 'kategori-listele')) {
+            [Console]::Error.WriteLine('-Json yalnızca durum, hiz, alan-listele ve kategori-listele komutlarında kullanılabilir.')
             exit 1
+        }
+        if ($Komut -eq 'kategori-listele') {
+            $Script:JsonModu = $true
+            ConvertTo-Json -InputObject @(Get-KategoriDurumu) -Depth 3
+            return
         }
         if ($Komut -eq 'durum') {
             Get-DurumOzeti | ConvertTo-Json -Depth 5
@@ -2905,14 +3248,20 @@ function Main {
         }
     }
 
-    if (($Komut -notin @('test', 'rapor', 'hiz', 'alan-listele') -or ($Komut -eq 'hiz' -and $AB)) -and -not (Test-Yonetici)) {
+    if (($Komut -notin @('test', 'rapor', 'hiz', 'alan-listele', 'kategori-listele') -or ($Komut -eq 'hiz' -and $AB)) -and -not (Test-Yonetici)) {
         Hata 'Bu araç yönetici olarak çalıştırılmalı (GoodbyeDPI-TR.cmd dosyasını kullanın).'
         exit 1
     }
     try {
         switch ($Komut) {
             'menu'   { Show-Menu }
-            'bul'    { Invoke-KilitliIslem { Invoke-Bul -Hedefler $Script:Hedefler -Genel:$Genel | Out-Null } }
+            'bul'    {
+                if ($Onizleme) {
+                    Invoke-KilitliIslem { Invoke-BulOnizleme -Hedefler $Script:Hedefler -Genel:$Genel | Out-Null }
+                } else {
+                    Invoke-KilitliIslem { Invoke-Bul -Hedefler $Script:Hedefler -Genel:$Genel | Out-Null }
+                }
+            }
             # -Genel veya -Hedef verildiyse kayıtlı ayar yerine yeniden aranır.
             'kur'    { Invoke-KilitliIslem { Invoke-Kur -Hedefler $Script:Hedefler -Genel:$Genel -YenidenBul:($Genel -or $hedefVerildi) } }
             'kaldir' { Invoke-KilitliIslem { Invoke-Kaldir -Eski:$Eski } }
@@ -2920,7 +3269,7 @@ function Main {
             'duraklat' { Invoke-KilitliIslem { Invoke-Duraklat } }
             'devam' { Invoke-KilitliIslem { Invoke-Devam } }
             'doktor' { Invoke-Doktor }
-            'rapor'  { Invoke-Rapor }
+            'rapor'  { Invoke-Rapor -IssDahil:$IssDahil }
             'test'   { Invoke-Test -Hedefler $Script:Hedefler | Out-Null }
             'hiz'    {
                 if (@($Kaydet, $Gecmis, $DnsSirala, $Oneriler, $AB, $Indirme | Where-Object { $_ }).Count -gt 1) {
@@ -2952,6 +3301,15 @@ function Main {
             'alan-sil' {
                 if (-not $hedefVerildi) { throw 'Kaldırılacak alan adını -Hedef ile belirtin (ör. alan-sil -Hedef ornek.com).' }
                 Invoke-KilitliIslem { Invoke-AlanSil $Hedef }
+            }
+            'kategori-listele' { Invoke-KategoriListele | Out-Null }
+            'kategori-ac' {
+                if (-not $Kategori) { throw 'Açılacak kategoriyi -Kategori ile belirtin (ör. kategori-ac -Kategori oyun).' }
+                Invoke-KilitliIslem { Invoke-KategoriAc $Kategori }
+            }
+            'kategori-kapat' {
+                if (-not $Kategori) { throw 'Kapatılacak kategoriyi -Kategori ile belirtin (ör. kategori-kapat -Kategori oyun).' }
+                Invoke-KilitliIslem { Invoke-KategoriKapat $Kategori }
             }
             'liste-guncelle' { Invoke-KilitliIslem { Invoke-ListeGuncelle } }
             'bekci'  { Invoke-KilitliIslem { Invoke-Bekci } -Bekci }

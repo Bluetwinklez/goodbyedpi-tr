@@ -131,7 +131,7 @@ Yönetici PowerShell oturumunda:
 
 ---
 
-## Bölüm 7 — Güvenli Kaldırma ve Paylaşılan WinDivert
+## Bölüm 7 — Güvenli Kaldırma ve WinDivert
 
 1. Normal kaldırma:
    ```powershell
@@ -140,16 +140,40 @@ Yönetici PowerShell oturumunda:
    - [ ] `GoodbyeDPI-TR` hizmeti silindi.
    - [ ] `GoodbyeDPI-TR Bekci` zamanlanmış görevi silindi.
    - [ ] Başlat menüsü kısayolu ve Programlar ve Özellikler kaydı temizlendi.
-   - [ ] `C:\Program Files\GoodbyeDPI-TR` klasörü kaldırıldı (paylaşılan WinDivert yoksa).
-2. Paylaşılan WinDivert testi (ayrı snapshot veya tekrar kurulumda):
-   - Başka bir WinDivert hizmet kaydı varken `kaldir` çalıştır.
-   - [ ] Paylaşılan WinDivert sürücüsü ve kurulu `bin` klasörü korundu; başka araç bozulmadı.
+   - [ ] `C:\Program Files\GoodbyeDPI-TR` klasörü (`bin` dahil) kaldırıldı; kullanımda dosya kaldıysa
+     "yeniden başlatıldığında silinecek" uyarısı çıktı ve yeniden başlatmadan sonra klasör yok.
+   - [ ] `C:\Program Files\GoodbyeDPI-TR.lock` kilit dosyası kalmadı.
+   - [ ] `sc.exe query WinDivert` bu kurulumun `bin` klasörünü gösteren bir kayıt bırakmadı
+     (gerekirse yeniden başlatmadan sonra kontrol edin).
+2. Başka araçların WinDivert kaydı testi (ayrı snapshot veya tekrar kurulumda):
+   - Başka bir WinDivert kullanan araç (ör. özgün GoodbyeDPI) kendi klasöründen çalışırken `kaldir` çalıştır.
+   - [ ] Diğer aracın sürücü dosyası ve hizmet kaydı yerinde; diğer araç çalışmaya devam ediyor.
+3. Eski hizmet:
+   - Özgün `GoodbyeDPI` hizmeti kuruluyken `kur` çalıştır.
+   - [ ] Hata mesajı `kaldir -Eski` (menüde 7) seçeneğini gösteriyor; `kaldir -Eski` sonrasında `kur` başarılı.
+
+---
+
+## Bölüm 8 — Oyun ve Anti-Cheat Uyumluluğu
+
+WinDivert bir çekirdek sürücüsüdür; bazı anti-cheat sistemleri (ör. Roblox Hyperion, Vanguard, EAC)
+paket yakalama sürücülerini algılayıp oyunu açmayı reddedebilir. Bu bölüm bunu ölçer, aşmaya çalışmaz.
+
+1. Hizmet açıkken Roblox istemcisini başlat ve bir oyuna gir.
+   - [ ] İstemci açıldı ve oyuna bağlandı; açılmadıysa hata metni "Bulgular" bölümüne yazıldı.
+2. `.\gdpi-tr.ps1 duraklat` sonrası aynı denemeyi yap.
+   - [ ] Duraklatma sonrası sonuç kaydedildi (sürücü yüklü kalırsa fark olmayabilir; yeniden başlatma sonrası da deneyin).
+3. Discord sesli kanala bağlan (UDP).
+   - [ ] Ses bağlantısı kuruldu veya sorun "Bulgular" bölümüne yazıldı.
+- [ ] Bulgular README "Bilinen sorunlar" bölümüne eklenecekse ayrı bir PR açıldı.
 
 ---
 
 ## Sürüm Kapısı Kararı
 
-- [ ] Bölüm 1–7 tamamlandı ve `C:\vm-kanit` raporlarında engelleyici bulgu yok.
+- [ ] Bölüm 1–8 tamamlandı ve `C:\vm-kanit` raporlarında engelleyici bulgu yok.
 - [ ] `gdpi-tr.ps1` içindeki `$Script:Surum` değeri hedef etiketle eşleştirildi (ör. `1.2.0`).
-- [ ] `v1.2.0` etiketi ve GitHub Release yayımlanabilir.
-
+- [ ] `docs/vm-kanit/SABLON.md` kopyalanarak `docs/vm-kanit/vX.Y.Z.md` dolduruldu; `Sürüm:` satırı
+  etiketle aynı, `Karar: GEÇTİ` yazıyor ve işaretlenmemiş madde yok. CI `release` işi bu dosya olmadan
+  yayımlamaz (bkz. `docs/vm-kanit/README.md`).
+- [ ] Kanıt dosyası PR ile birleştirildi; etiket birleştirilmiş commit'ten gönderildi.

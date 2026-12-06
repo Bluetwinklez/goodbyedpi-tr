@@ -1,0 +1,45 @@
+name: Hata bildirimi
+description: GoodbyeDPI-TR beklenmedik şekilde davranıyor
+labels: [hata]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        IP adresi, kullanıcı adı, tam dosya yolu veya ham günlük paylaşmayın.
+        Teşhis için `.\gdpi-tr.ps1 rapor` çıktısını ekleyin; bu rapor özel bilgi içermez.
+  - type: input
+    id: surum
+    attributes:
+      label: Sürüm
+      description: Menünün en üstünde veya `durum` çıktısında yazar.
+      placeholder: 1.2.0
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows sürümü
+      placeholder: Windows 11 23H2 x64
+    validations:
+      required: true
+  - type: input
+    id: iss
+    attributes:
+      label: İnternet sağlayıcısı
+      placeholder: Türk Telekom, Superonline, Vodafone...
+  - type: textarea
+    id: ne-oldu
+    attributes:
+      label: Ne oldu, ne bekliyordunuz?
+    validations:
+      required: true
+  - type: textarea
+    id: adimlar
+    attributes:
+      label: Yeniden oluşturma adımları
+      placeholder: "1. Menüde 1'i seçtim\n2. ..."
+  - type: textarea
+    id: rapor
+    attributes:
+      label: rapor çıktısı (JSON)
+      render: json

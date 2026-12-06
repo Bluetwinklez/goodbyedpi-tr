@@ -1,0 +1,35 @@
+name: Alan adı ekleme/çıkarma önerisi
+description: Türkiye'de erişim engeli olan bir alan adının listeye eklenmesini veya çıkarılmasını önerin
+labels: [liste]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Yalnızca Türkiye'de erişim engeli bulunan alan adları eklenir. Kendi kullanımınız için
+        `.\gdpi-tr.ps1 alan-ekle -Hedef ornek.com` komutunu kullanabilirsiniz; bunun için öneri gerekmez.
+  - type: dropdown
+    id: islem
+    attributes:
+      label: İşlem
+      options: [Ekle, Çıkar]
+    validations:
+      required: true
+  - type: input
+    id: alan
+    attributes:
+      label: Alan adı
+      placeholder: ornek.com
+    validations:
+      required: true
+  - type: dropdown
+    id: kategori
+    attributes:
+      label: Kategori
+      options: [sohbet, oyun, okuma, diğer]
+  - type: textarea
+    id: kanit
+    attributes:
+      label: Engel kanıtı
+      description: Mahkeme/BTK kararı bağlantısı veya `.\gdpi-tr.ps1 test -Hedef ornek.com` çıktısı (IP adresi olmadan).
+    validations:
+      required: true

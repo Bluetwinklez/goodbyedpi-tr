@@ -100,10 +100,32 @@ A `SYSTEM` scheduled task (`GoodbyeDPI-TR Bekci`) monitors the service at startu
 
 - **Verified upstream binaries:** Official `ValdikSS/GoodbyeDPI` archives and each extracted binary are verified against pinned SHA-256 hashes during installation.
 - **Restricted installation path:** Configuration, binaries, and logs live under `C:\Program Files\GoodbyeDPI-TR` (administrator write-only), preventing standard users from tampering with `SYSTEM` tasks.
-- **No foreign process interference:** `bul` and `kur` refuse to stop or delete other GoodbyeDPI installations automatically. `kaldir` removes only GoodbyeDPI-TR's own service/files and preserves shared `WinDivert` drivers when another registration exists.
+- **No foreign process interference:** `bul` and `kur` refuse to stop or delete other GoodbyeDPI installations automatically. `kaldir` removes GoodbyeDPI-TR's own service, task and files (including `bin`); files still in use are scheduled for deletion at the next reboot. WinDivert registrations of other tools are never touched.
 - **Privacy-safe diagnostics (`rapor`):** Offline JSON report containing version, service/watchdog state, profile, DNS provider name, and domain count—never raw logs, usernames, full paths, IPs, or target domains.
 
 See [SECURITY.md](SECURITY.md) and [SECURITY_AUDIT.md](SECURITY_AUDIT.md) for details.
+
+---
+
+## Privacy
+
+GoodbyeDPI-TR has no telemetry and no account. It contacts these hosts:
+
+| Host | When | What it learns |
+|---|---|---|
+| `github.com`, `objects.githubusercontent.com` | `kur`: downloading the pinned GoodbyeDPI archive | Your IP address |
+| `raw.githubusercontent.com` | `liste-guncelle` and the watchdog's daily list update | Your IP address |
+| `api.github.com` | `durum` and the menu: checking for a newer release (disable with `GDPI_TR_GUNCELLEME_DENETIMI=0`) | Your IP address |
+| `ipinfo.io` | `bul`/`kur` (and watchdog re-scans): looking up your ISP's AS number to try its known profile first | Your IP address and ISP |
+| Quad9 `9.9.9.10`, OpenDNS `208.67.222.222`, Yandex `77.88.8.8` | `bul`, `kur`, `hiz -DnsSirala` and the watchdog: measuring DNS candidates | The test domain names |
+| The selected DNS server | Always while the service runs: GoodbyeDPI redirects DNS for listed domains there | Every DNS query for listed domains |
+| `1.1.1.1`, `8.8.8.8`, `94.140.14.140` (DNS-over-HTTPS) | `bul`: bypassing DNS blocking while measuring DPI | The test domain names |
+| Your test targets (e.g. `discord.com`) | `test`, `bul`, `hiz` and the watchdog's connectivity checks | Normal HTTPS connection |
+| `speed.cloudflare.com` or your `-IndirmeUrl` | Only `hiz -Indirme` | Normal HTTPS download |
+
+DNS choice: Quad9 (unfiltered) and OpenDNS are preferred by measured latency. **Yandex is used only as a last resort** when the others do not answer, because it is operated under Russian jurisdiction. The chosen provider is shown by `durum`.
+
+`rapor` writes a local file and sends nothing. Measurement history (`hiz -Kaydet`) stays in `%LOCALAPPDATA%\GoodbyeDPI-TR`.
 
 ---
 

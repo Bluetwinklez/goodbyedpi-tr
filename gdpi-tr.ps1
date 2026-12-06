@@ -59,7 +59,7 @@ $ProgressPreference = 'SilentlyContinue'   # PS 5.1'de ilerleme çubuğu indirme
 
 # --- Sabitler -------------------------------------------------------------
 
-$Script:Surum = '1.1.1'
+$Script:Surum = '1.2.0'
 $Script:HizmetAdi = 'GoodbyeDPI-TR'
 $Script:GorevAdi = 'GoodbyeDPI-TR Bekci'
 $Script:SistemDizini = [Environment]::SystemDirectory
@@ -143,7 +143,8 @@ $Script:DnsAdaylari = @(
     # Türk Telekom hattında 2026-10 itibarıyla doğrulandı; AdGuard 5353 ve OpenDNS 5353 yanıt vermiyor.
     @{ Ad = 'Quad9 (filtresiz)'; V4 = '9.9.9.10';       V6 = '2620:fe::10';        Port = 9953 }
     @{ Ad = 'OpenDNS';           V4 = '208.67.222.222'; V6 = '2620:119:35::35';    Port = 443 }
-    @{ Ad = 'Yandex';            V4 = '77.88.8.8';      V6 = '2a02:6b8::feed:0ff'; Port = 1253 }
+    # Last resort only: chosen when no other candidate works, even if it is faster (privacy).
+    @{ Ad = 'Yandex';            V4 = '77.88.8.8';      V6 = '2a02:6b8::feed:0ff'; Port = 1253; SonCare = $true }
 )
 # Mevcut DNS sunucusu, en hızlının ortancasının bu çarpan + ms sınırı içindeyse değiştirilmez.
 $Script:DnsHisterezisCarpan = 1.2
@@ -547,6 +548,7 @@ function Measure-DnsAdayi($Aday, [string[]]$Alanlar, [int]$Tekrar = 3) {
 
 function Get-DnsSiralamasi([string[]]$Hedefler, [int]$Tekrar = 3) {
     # Kullanılabilir adaylar ortanca gecikmeye göre sıralanır; eşitlikte aday listesindeki sıra korunur.
+    # SonCare adayları (gizlilik gerekçesiyle) her zaman diğerlerinin arkasına konur.
     $sira = 0
     $olcumler = @(foreach ($a in $Script:DnsAdaylari) {
         $o = Measure-DnsAdayi $a $Hedefler $Tekrar
@@ -554,7 +556,8 @@ function Get-DnsSiralamasi([string[]]$Hedefler, [int]$Tekrar = 3) {
         $o
     })
     return [pscustomobject]@{
-        Kullanilabilir = @($olcumler | Where-Object { $_.Kullanilabilir } | Sort-Object Ortanca, Sira)
+        Kullanilabilir = @($olcumler | Where-Object { $_.Kullanilabilir } |
+            Sort-Object @{ Expression = { [bool]$_.Aday.SonCare } }, Ortanca, Sira)
         Kullanilamaz = @($olcumler | Where-Object { -not $_.Kullanilabilir })
     }
 }
@@ -587,7 +590,10 @@ function Select-DnsAdayi($Siralama, $Mevcut) {
     $en = $iyi[0]
     if ($Mevcut) {
         $m = $iyi | Where-Object { $_.Aday.V4 -eq $Mevcut.V4 -and [int]$_.Aday.Port -eq [int]$Mevcut.Port } | Select-Object -First 1
-        if ($m -and $m.Ortanca -le ($en.Ortanca * $Script:DnsHisterezisCarpan + $Script:DnsHisterezisMs)) { return $m }
+        # Son çare adayı, başka bir aday kullanılabilir olduğunda histerezisle korunmaz.
+        $sonCareKorunmaz = $m -and $m.Aday.SonCare -and -not $en.Aday.SonCare
+        if ($m -and -not $sonCareKorunmaz -and
+            $m.Ortanca -le ($en.Ortanca * $Script:DnsHisterezisCarpan + $Script:DnsHisterezisMs)) { return $m }
     }
     return $en
 }
@@ -1013,7 +1019,9 @@ function Invoke-IndirmeOlcumu([string]$Url, [int]$Sure = $Script:IndirmeSureSn, 
     $curl = Get-Curl
     if (-not $curl) { throw 'Windows curl.exe bulunamadı (Windows 10 1803+ gerekir).' }
     $sonBayt = [Math]::Max(0, $EnFazlaBayt - 1)
-    $arg = @('--disable', '-s', '-L', '-o', 'NUL', '-w', $Script:HizBicimi,
+    # --proto/--proto-redir: yönlendirmeler dahil yalnızca HTTPS izinli (file://, http:// vb. reddedilir).
+    $arg = @('--disable', '-s', '-L', '--proto', '=https', '--proto-redir', '=https', '--max-redirs', '5',
+        '-o', 'NUL', '-w', $Script:HizBicimi,
         '--connect-timeout', '5', '-m', "$Sure", '--range', "0-$sonBayt", $Url)
     $cikti = & $curl @arg 2>$null
     return Get-IndirmeOlcumuSonucu $Url ([string]$cikti) $LASTEXITCODE
@@ -1416,6 +1424,42 @@ function Test-WinDivertKaydi {
     return [bool](Get-CimInstance Win32_SystemDriver -Filter "Name LIKE 'WinDivert%'")
 }
 
+function Get-KurulumSurucusu {
+    # Only WinDivert registrations whose driver file lives in this tool's bin folder.
+    # Registrations from other tools point to their own .sys files and are never touched.
+    $bin = $Script:KurulumDizini.TrimEnd('\') + '\bin\'
+    return @(Get-CimInstance Win32_SystemDriver -Filter "Name LIKE 'WinDivert%'" | Where-Object {
+        $yol = ([string]$_.PathName).Trim('"') -replace '^\\\?\?\\', '' -replace '^\\\\\?\\', ''
+        $yol.StartsWith($bin, [StringComparison]::OrdinalIgnoreCase)
+    })
+}
+
+function Wait-KurulumSurucusuKalkar([int]$Saniye = 15) {
+    # WinDivert marks its own service for deletion and unloads when the last handle closes.
+    $bitis = (Get-Date).AddSeconds($Saniye)
+    while ($true) {
+        if (@(Get-KurulumSurucusu).Count -eq 0) { return $true }
+        if ((Get-Date) -ge $bitis) { return $false }
+        Start-Sleep -Milliseconds 500
+    }
+}
+
+function Register-YenidenBaslatmadaSil([string]$Yol) {
+    # MoveFileEx(path, NULL, MOVEFILE_DELAY_UNTIL_REBOOT) deletes in-use files at the next boot.
+    if (-not ('GdpiTr.DosyaSil' -as [type])) {
+        Add-Type -Namespace GdpiTr -Name DosyaSil -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+public static extern bool MoveFileEx(string existing, string replacement, int flags);
+'@
+    }
+    $ogeler = @(Get-ChildItem -LiteralPath $Yol -Recurse -Force | Sort-Object { $_.FullName.Length } -Descending)
+    foreach ($oge in $ogeler + @(Get-Item -LiteralPath $Yol -Force)) {
+        if (-not [GdpiTr.DosyaSil]::MoveFileEx($oge.FullName, $null, 4)) {
+            throw "Yeniden başlatmada silme planlanamadı: $($oge.FullName)"
+        }
+    }
+}
+
 function Get-HizmetDnsAyari($Dns) {
     if ($null -eq $Dns) { return }
     $port = 0
@@ -1703,7 +1747,11 @@ function Invoke-Bul {
     }
 
     $eski = Get-Hizmet 'GoodbyeDPI'
-    if (($eski -and $eski.Status -ne 'Stopped') -or (Get-YabanciGdpiSurecleri)) {
+    if ($eski -and $eski.Status -ne 'Stopped') {
+        throw ("Eski 'GoodbyeDPI' hizmeti çalışıyor. Ölçümden önce kaldırın: menüde 7 veya " +
+            "'.\gdpi-tr.ps1 kaldir -Eski'.")
+    }
+    if (Get-YabanciGdpiSurecleri) {
         throw 'Başka bir GoodbyeDPI çalışıyor. Ölçümden önce o kurulumun kendi aracından durdurun.'
     }
     # Çalışan bir GoodbyeDPI ölçümü bozar: hizmet açıkken engel "yok" görünür.
@@ -1954,8 +2002,12 @@ function Install-BekciGorevi {
 
 function Invoke-Kur {
     param([switch]$Genel, [string[]]$Hedefler, [switch]$YenidenBul)
-    if ((Get-Hizmet 'GoodbyeDPI') -or (Get-YabanciGdpiSurecleri)) {
-        throw 'Başka bir GoodbyeDPI kurulumu bulundu. Devam etmeden önce eski kurulumu kendi kaldırma aracından kaldırın.'
+    if (Get-Hizmet 'GoodbyeDPI') {
+        throw ("Eski 'GoodbyeDPI' hizmeti bulundu. Önce kaldırın: menüde 7 veya " +
+            "'.\gdpi-tr.ps1 kaldir -Eski'. Ardından kurulumu yeniden başlatın.")
+    }
+    if (Get-YabanciGdpiSurecleri) {
+        throw 'Başka bir GoodbyeDPI kurulumu çalışıyor. Devam etmeden önce onu kendi aracından durdurun veya kaldırın.'
     }
     $ayar = Read-Ayarlar
     if (-not $ayar -or $YenidenBul) {
@@ -2111,11 +2163,20 @@ function Assert-KurulumSilmeYolu {
     }
 }
 
+function Remove-KurulumDizini {
+    try {
+        Remove-Item -LiteralPath $Script:KurulumDizini -Recurse -Force
+        return $true
+    } catch {
+        Write-Verbose "Kurulum dizini tamamen silinemedi: $($_.Exception.Message)"
+        return $false
+    }
+}
+
 function Invoke-Kaldir {
     param([switch]$Eski)
     Baslik 'Kaldırma'
     Assert-KurulumSilmeYolu
-    $surucuVardi = Test-WinDivertKaydi
     if (Remove-Hizmet $Script:HizmetAdi) { Basari "$Script:HizmetAdi hizmeti kaldırıldı" } else { Yaz '  GoodbyeDPI-TR hizmeti yok.' }
     if (Get-BekciGorevi) {
         Unregister-ScheduledTask -TaskName $Script:GorevAdi -TaskPath '\' -Confirm:$false
@@ -2133,16 +2194,17 @@ function Invoke-Kaldir {
     }
     if (Test-Path -LiteralPath $Script:KurulumDizini) {
         Assert-KurulumSilmeYolu
-        $binKalsin = ($surucuVardi -or (Test-WinDivertKaydi)) -and
-            (Test-Path -LiteralPath (Join-Path $Script:KurulumDizini 'bin') -PathType Container)
-        if ($binKalsin) {
-            Get-ChildItem -LiteralPath $Script:KurulumDizini -Force |
-                Where-Object { $_.Name -ne 'bin' } |
-                ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
-            Uyari 'Paylaşılan WinDivert kaydı bulundu; sürücü ve bin klasörü korundu.'
-        } else {
-            Remove-Item -LiteralPath $Script:KurulumDizini -Recurse -Force
+        if (@(Get-KurulumSurucusu).Count -gt 0) {
+            Yaz '  WinDivert sürücüsünün kapanması bekleniyor...' 'DarkGray'
+            if (-not (Wait-KurulumSurucusuKalkar)) {
+                Uyari 'Bu kurulumun WinDivert sürücüsü hâlâ yüklü (başka bir program kullanıyor olabilir).'
+            }
+        }
+        if ((Remove-KurulumDizini) -or -not (Test-Path -LiteralPath $Script:KurulumDizini)) {
             Basari "Silindi: $Script:KurulumDizini"
+        } else {
+            Register-YenidenBaslatmadaSil $Script:KurulumDizini
+            Uyari "Kullanımdaki dosyalar bilgisayar yeniden başlatıldığında silinecek: $Script:KurulumDizini"
         }
     }
     if (Test-Path -LiteralPath $Script:EskiVeriDizini) {
@@ -2748,6 +2810,14 @@ function Invoke-KilitliIslem([scriptblock]$Islem, [switch]$Bekci) {
         & $Islem
     } finally {
         $kilit.Dispose()
+        # Kaldırmadan sonra kilit dosyası Program Files içinde artık kalmasın.
+        if (-not (Test-Path -LiteralPath $Script:KurulumDizini)) {
+            try {
+                [IO.File]::Delete($yol)
+            } catch [IO.IOException] {
+                Write-Verbose "Kilit dosyası silinemedi (başka bir işlem açmış olabilir): $yol"
+            }
+        }
     }
 }
 

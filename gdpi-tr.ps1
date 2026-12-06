@@ -256,7 +256,7 @@ function Show-YeniSurum {
     if ($Script:SurumDenetlendi) { return }
     $Script:SurumDenetlendi = $true
     $yeni = Get-YeniSurum
-    if ($yeni) { Uyari "Yeni sürüm var: $($yeni.Surum) — $($yeni.Adres)" }
+    if ($yeni) { Uyari "Yeni sürüm var: $($yeni.Surum) - $($yeni.Adres)" }
 }
 
 function ConvertFrom-JsonNesnesi([string]$Metin) {
@@ -2434,7 +2434,7 @@ function Invoke-Durum {
         Yaz "  Bekçi: $($g.State), son çalışma $($bilgi.LastRunTime)"
         try {
             $bekci = Read-BekciDurumu
-            if ($bekci.sonDegisiklik) { Yaz "  Bekçinin son değişikliği: $($bekci.sonDegisiklik) — $($bekci.sonDegisiklikNotu)" }
+            if ($bekci.sonDegisiklik) { Yaz "  Bekçinin son değişikliği: $($bekci.sonDegisiklik) - $($bekci.sonDegisiklikNotu)" }
         } catch {
             Uyari "Bekçi durumu okunamadı: $($_.Exception.Message)"
         }

@@ -2144,3 +2144,20 @@ Describe 'Depodaki alan adı listeleri' {
             ForEach-Object { ($_ -replace '#.*$', '').Trim() } | Where-Object { $_ }).Count | Should BeGreaterThan 2
     }
 }
+
+Describe 'Windows PowerShell 5.1 kodlama uyumluluğu' {
+    # Betik BOM'suz UTF-8'dir; PS 5.1 onu ANSI (1252) okur. Örneğin "—" baytları orada tırnak
+    # karakterine dönüşüp ayrıştırmayı bozar. Betikler bu okumayla da hatasız ayrışmalı.
+    It '<Ad> ANSI (1252) olarak okunduğunda da ayrışır' -TestCases @(
+        @{ Ad = 'gdpi-tr.ps1' }, @{ Ad = 'scripts\vm-verify.ps1' }, @{ Ad = 'scripts\package-release.ps1' }
+    ) {
+        param($Ad)
+        if ($PSVersionTable.PSEdition -eq 'Core') {
+            [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance)
+        }
+        $metin = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "..\$Ad"), [Text.Encoding]::GetEncoding(1252))
+        $hatalar = $null
+        [Management.Automation.Language.Parser]::ParseInput($metin, [ref]$null, [ref]$hatalar) | Out-Null
+        @($hatalar).Count | Should Be 0
+    }
+}

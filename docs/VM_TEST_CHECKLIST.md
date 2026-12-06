@@ -131,7 +131,7 @@ Yönetici PowerShell oturumunda:
 
 ---
 
-## Bölüm 7 — Güvenli Kaldırma ve Paylaşılan WinDivert
+## Bölüm 7 — Güvenli Kaldırma ve WinDivert
 
 1. Normal kaldırma:
    ```powershell

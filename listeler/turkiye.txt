@@ -1,7 +1,9 @@
 # Türkiye'de erişim engeli bulunan alan adları.
 # Hileler yalnızca bu alan adlarına ve alt alan adlarına uygulanır.
 # Satır başına bir alan adı; "#" sonrası yorumdur. Kendi eklemeleriniz için kullanici.txt'yi kullanın.
+# "# [kategori]" satırı sonraki alan adlarını bir kategoriye bağlar (kategori-kapat ile kapatılabilir).
 
+# [sohbet]
 # Discord
 discord.com
 discordapp.com
@@ -15,11 +17,13 @@ discordcdn.com
 discordstatus.com
 dis.gd
 
+# [oyun]
 # Roblox
 roblox.com
 rbxcdn.com
 rbx.com
 robloxlabs.com
 
+# [okuma]
 # Wattpad
 wattpad.com

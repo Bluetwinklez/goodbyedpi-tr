@@ -48,13 +48,15 @@ Kurulum sonrası araç `C:\Program Files\GoodbyeDPI-TR` altında kalır, Başlat
 | Komut | Yetki | Açıklama |
 |---|---|---|
 | `.\gdpi-tr.ps1 bul` | Yönetici | Çalışan en hızlı güvenli profili ve DNS sunucusunu bul |
+| `.\gdpi-tr.ps1 bul -Onizleme` | Yönetici | Ara ama kaydetme; mevcut ayarla farkı göster |
 | `.\gdpi-tr.ps1 kur` | Yönetici | Hizmet ve bekçi görevini kur veya yükselt |
-| `.\gdpi-tr.ps1 durum` | Yönetici | Hizmet, bekçi, profil ve canlı erişim durumu |
+| `.\gdpi-tr.ps1 durum` | Yönetici | Hizmet, bekçi (son değişikliğiyle), profil, canlı erişim durumu ve yeni sürüm bildirimi |
 | `.\gdpi-tr.ps1 durum -Json` | Kullanıcı | Yönetici izni ve ağ testi olmadan yapılandırılmış JSON durum |
 | `.\gdpi-tr.ps1 duraklat` | Yönetici | Hizmeti yeniden başlatma sonrası da kalıcı duraklat (`Disabled`) |
 | `.\gdpi-tr.ps1 devam` | Yönetici | Duraklatılan hizmeti yeniden etkinleştir |
 | `.\gdpi-tr.ps1 doktor` | Yönetici | Çakışan VPN, antivirüs ve diğer DPI yazılımlarını tara |
 | `.\gdpi-tr.ps1 rapor` | Kullanıcı | Özel bilgi içermeyen çevrimdışı teşhis JSON raporu üret |
+| `.\gdpi-tr.ps1 rapor -IssDahil` | Kullanıcı | Kayıtlı İSS adı ve AS numarasını da ekle (isteğe bağlı) |
 | `.\gdpi-tr.ps1 kaldir` | Yönetici | Hizmeti, bekçi görevini ve uygulama dosyalarını güvenle kaldır |
 | `.\gdpi-tr.ps1 kaldir -Eski` | Yönetici | Eski `GoodbyeDPI` hizmetini de kaldır |
 
@@ -80,8 +82,13 @@ Tüm `hiz` kipleri **`-Json`** çıktısını destekler (yalnızca `-AB` yöneti
 | `.\gdpi-tr.ps1 alan-listele [-Json]` | Kullanıcı | `listeler/kullanici.txt` içindeki özel alan adlarını listele |
 | `.\gdpi-tr.ps1 alan-ekle -Hedef ornek.com` | Yönetici | Özel listeye alan adı ekle ve çalışan hizmeti güvenle yenile |
 | `.\gdpi-tr.ps1 alan-sil -Hedef ornek.com` | Yönetici | Özel listeden alan adı kaldır ve çalışan hizmeti güvenle yenile |
+| `.\gdpi-tr.ps1 kategori-listele [-Json]` | Kullanıcı | Liste kategorilerini (`sohbet`, `oyun`, `okuma`) ve açık/kapalı durumunu göster |
+| `.\gdpi-tr.ps1 kategori-kapat -Kategori oyun` | Yönetici | Kategoriyi etkin listeden çıkar (kayıtlı test hedefi o kategorideyse reddedilir) |
+| `.\gdpi-tr.ps1 kategori-ac -Kategori oyun` | Yönetici | Kapatılan kategoriyi geri aç |
 
-> **Etkileşimli menü (`GoodbyeDPI-TR.cmd`):** **1–10** arası seçenekler kurulum, durum, doktor, liste güncelleme, kaldırma, duraklatma (**8**), devam (**9**) ve gizlilik raporunu (**10**) sunar. **11** numaralı seçenek **Hız ve Teşhis alt menüsünü**, **12** numaralı seçenek **Özel Alan Adı alt menüsünü** açar.
+> **Etkileşimli menü (`GoodbyeDPI-TR.cmd`):** **1–10** arası seçenekler kurulum, durum, doktor, liste güncelleme, kaldırma, duraklatma (**8**), devam (**9**) ve gizlilik raporunu (**10**) sunar. **11** numaralı seçenek **Hız ve Teşhis alt menüsünü**, **12** numaralı seçenek **Alan Adı Listeleri alt menüsünü** (özel liste ve kategoriler) açar.
+
+`durum` ve menüdeki yeni sürüm denetimini kapatmak için `GDPI_TR_GUNCELLEME_DENETIMI=0` ayarlayın. Denetim yalnızca bildirir; hiçbir şey indirmez veya kurmaz.
 
 ---
 
@@ -145,6 +152,7 @@ DNS seçimi: Quad9 (filtresiz) ve OpenDNS ölçülen gecikmeye göre tercih edil
 - **ARM64 desteklenmez** (WinDivert'in ARM64 sürücüsü yok).
 - Discord sesli kanalları UDP kullanır; GoodbyeDPI UDP trafiğine hile uygulamaz.
 - `-q` içeren profiller QUIC'i (HTTP/3) tüm sistemde engeller; tarayıcılar TCP'ye geçer.
+- WinDivert bir çekirdek sürücüsüdür; bazı anti-cheat sistemleri sürücü yüklüyken oyunu açmayabilir. Oyun açılmazsa `duraklat` sonrası bilgisayarı yeniden başlatın.
 - Otomatik testler hizmet ve sürücü çağrılarını mock'lar; gerçek Windows VM sürüm kapısı [docs/VM_TEST_CHECKLIST.md](docs/VM_TEST_CHECKLIST.md) ile izlenir.
 
 ---

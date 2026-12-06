@@ -37,6 +37,50 @@ Describe 'Get-DurumOzeti' {
     }
 }
 
+Describe 'Bekçinin son değişikliği' {
+    It 'durum -Json bekçinin son değişikliğini gösterir' {
+        Mock Get-GdpiHizmetBilgisi { [pscustomobject]@{ State = 'Running'; StartMode = 'Auto' } }
+        Mock Read-Ayarlar { }
+        Mock Read-OlcumGecmisi { @() }
+        Mock Read-BekciDurumu { [pscustomobject]@{ sonDegisiklik = '2026-12-01T10:00:00'; sonDegisiklikNotu = 'DNS değiştirildi: OpenDNS' } }
+        $d = Get-DurumOzeti
+        $d.BekciSonDegisiklik.Zaman | Should Be '2026-12-01T10:00:00'
+        $d.BekciSonDegisiklik.Not | Should Be 'DNS değiştirildi: OpenDNS'
+    }
+}
+
+Describe 'Yeni sürüm denetimi' {
+    It 'yalnızca geçerli ve daha yeni etiketi bildirir, adresi etiketten kurar' {
+        $y = Get-YeniSurumSonucu '{"tag_name":"v1.3.0","html_url":"https://kotu.example/"}' '1.2.0'
+        $y.Surum | Should Be 'v1.3.0'
+        $y.Adres | Should Be 'https://github.com/Bluetwinklez/goodbyedpi-tr/releases/tag/v1.3.0'
+        Get-YeniSurumSonucu '{"tag_name":"v1.2.0"}' '1.2.0' | Should BeNullOrEmpty
+        Get-YeniSurumSonucu '{"tag_name":"v1.1.9"}' '1.2.0' | Should BeNullOrEmpty
+        Get-YeniSurumSonucu '{"tag_name":"v9.0.0 --insecure"}' '1.2.0' | Should BeNullOrEmpty
+        Get-YeniSurumSonucu 'json-degil' '1.2.0' | Should BeNullOrEmpty
+    }
+    It 'GDPI_TR_GUNCELLEME_DENETIMI=0 iken ağa çıkmaz' {
+        $eski = $env:GDPI_TR_GUNCELLEME_DENETIMI
+        $env:GDPI_TR_GUNCELLEME_DENETIMI = '0'
+        try {
+            Mock Get-Curl { throw 'Ağa çıkılmamalı.' }
+            Get-YeniSurum | Should BeNullOrEmpty
+            Assert-MockCalled Get-Curl -Times 0 -Exactly -Scope It
+        } finally {
+            $env:GDPI_TR_GUNCELLEME_DENETIMI = $eski
+        }
+    }
+    It 'durum -Json ağa çıkmaz' {
+        Mock Get-GdpiHizmetBilgisi { $null }
+        Mock Read-Ayarlar { }
+        Mock Read-OlcumGecmisi { @() }
+        Mock Read-BekciDurumu { [pscustomobject]@{ sonDegisiklik = $null } }
+        Mock Get-YeniSurum { throw 'Ağa çıkılmamalı.' }
+        Get-DurumOzeti | Out-Null
+        Assert-MockCalled Get-YeniSurum -Times 0 -Exactly -Scope It
+    }
+}
+
 Describe 'HTTPS teşhisi' {
     It 'URL veya komut içeren hedefi curl çalışmadan reddeder' {
         Mock Get-Curl { throw 'curl çalışmamalı.' }
@@ -370,6 +414,20 @@ Describe 'Write-Liste' {
 }
 
 Describe 'Read-BekciDurumu' {
+    It 'geçersiz son değişiklik notunu ve tarihini temizler' {
+        $onceki = $Script:BekciDosyasi
+        $Script:BekciDosyasi = Join-Path $TestDrive 'degisiklik.json'
+        try {
+            Save-Json ([pscustomobject]@{ ardisikHata = 0; sonDegisiklik = 'bozuk'; sonDegisiklikNotu = 'x'; sonCokusKurtarma = 5 }) $Script:BekciDosyasi
+            Mock Uyari { }
+            $d = Read-BekciDurumu
+            $d.sonDegisiklik | Should BeNullOrEmpty
+            $d.sonDegisiklikNotu | Should BeNullOrEmpty
+            $d.sonCokusKurtarma | Should BeNullOrEmpty
+        } finally {
+            $Script:BekciDosyasi = $onceki
+        }
+    }
     It 'bozuk sayaç ve tarihleri onarır, bilinmeyen durdurma kaydını temizler' {
         $onceki = $Script:BekciDosyasi
         $Script:BekciDosyasi = Join-Path $TestDrive 'bozuk-alanlar.json'
@@ -440,6 +498,59 @@ Describe 'Invoke-Bekci' {
         } finally {
             $Script:Sessiz = $sessiz
         }
+    }
+    It 'çöken (SCM çıkış kodu 1067) hizmeti yeniden başlatır ve değişikliği kaydeder' {
+        $script:CokusDurumu = [pscustomobject]@{
+            ardisikHata = 0; sonYenidenBul = $null; durduruldu = $null; durdurmaNedeni = $null
+            sonListe = (Get-Date).ToString('s'); sonListeDeneme = (Get-Date).ToString('s'); sonCokusKurtarma = $null
+        }
+        $script:HizmetDurumu = 'Stopped'
+        Mock Get-Hizmet { [pscustomobject]@{ Status = $script:HizmetDurumu } }
+        Mock Get-GdpiHizmetBilgisi { [pscustomobject]@{ StartMode = 'Auto'; State = 'Stopped'; ExitCode = 1067 } }
+        Mock Read-Ayarlar { [pscustomobject]@{ dns = $null; hedefler = @('x.example') } }
+        Mock Read-BekciDurumu { $script:CokusDurumu }
+        Mock Save-Json { }
+        Mock Yaz { }
+        Mock Test-AgVar { $true }
+        Mock Start-Service { $script:HizmetDurumu = 'Running' }
+        Mock Wait-HizmetDurumu { $true }
+        Mock Start-Sleep { }
+        Mock Test-Internet { $true }
+        Mock Test-Hedefler { @{ 'x.example' = $true } }
+        $sessiz = $Script:Sessiz
+        try {
+            Invoke-Bekci
+            Assert-MockCalled Start-Service -Times 1 -Exactly -Scope It
+            $script:CokusDurumu.sonCokusKurtarma | Should Not BeNullOrEmpty
+            $script:CokusDurumu.sonDegisiklikNotu | Should Match 'Çöken hizmet'
+        } finally {
+            $Script:Sessiz = $sessiz
+        }
+    }
+    It 'çöken hizmeti bir saat içinde ikinci kez başlatmaz' {
+        Mock Get-Hizmet { [pscustomobject]@{ Status = 'Stopped' } }
+        Mock Get-GdpiHizmetBilgisi { [pscustomobject]@{ StartMode = 'Auto'; State = 'Stopped'; ExitCode = 1067 } }
+        Mock Read-Ayarlar { [pscustomobject]@{ dns = $null } }
+        Mock Read-BekciDurumu {
+            [pscustomobject]@{ durduruldu = $null; sonCokusKurtarma = (Get-Date).AddMinutes(-10).ToString('s') }
+        }
+        Mock Test-AgVar { throw 'Ağ denetimi çağrılmamalı.' }
+        Mock Start-Service { throw 'Hizmet başlatılmamalı.' }
+        $sessiz = $Script:Sessiz
+        try {
+            Invoke-Bekci
+            Assert-MockCalled Start-Service -Times 0 -Exactly -Scope It
+        } finally {
+            $Script:Sessiz = $sessiz
+        }
+    }
+    It 'Test-HizmetCokmus yalnızca otomatik başlatılan ve hatayla çıkan hizmeti çökmüş sayar' {
+        Test-HizmetCokmus ([pscustomobject]@{ StartMode = 'Auto'; State = 'Stopped'; ExitCode = 1067 }) | Should Be $true
+        Test-HizmetCokmus ([pscustomobject]@{ StartMode = 'Auto'; State = 'Stopped'; ExitCode = 1066 }) | Should Be $true
+        Test-HizmetCokmus ([pscustomobject]@{ StartMode = 'Auto'; State = 'Stopped'; ExitCode = 0 }) | Should Be $false
+        Test-HizmetCokmus ([pscustomobject]@{ StartMode = 'Auto'; State = 'Stopped'; ExitCode = 1077 }) | Should Be $false
+        Test-HizmetCokmus ([pscustomobject]@{ StartMode = 'Manual'; State = 'Stopped'; ExitCode = 1067 }) | Should Be $false
+        Test-HizmetCokmus $null | Should Be $false
     }
     It 'internet arızası bekleme süresinde DNS değiştirip hizmeti başlatmaz' {
         Mock Get-Hizmet { [pscustomobject]@{ Status = 'Stopped' } }
@@ -754,6 +865,20 @@ Describe 'Gizlilik korumalı rapor' {
             Assert-MockCalled Test-Https -Times 0
             Assert-MockCalled Start-Service -Times 0
         } finally { $Script:KurulumDizini = $once }
+    }
+    It '-IssDahil yalnızca İSS adı ve ASN ekler, diğer özel bilgileri eklemez' {
+        Mock Get-Hizmet { $null }
+        Mock Get-ScheduledTask { $null }
+        Mock Get-Mimari { 'x86_64' }
+        Mock Read-Ayarlar {
+            [pscustomobject]@{ profil = 'modern-5'; genel = $false; hedefler = @('secret.example.com'); iss = 'Turk Telekom'; asn = '9121'
+                dns = [pscustomobject]@{ Ad = 'Quad9'; V4 = '9.9.9.10' } }
+        }
+        $r = Get-TaniRapor -IssDahil
+        $r.ispName | Should Be 'Turk Telekom'
+        $r.ispAsn | Should Be '9121'
+        ($r | ConvertTo-Json) | Should Not Match '9\.9\.9\.10|secret\.example\.com'
+        (Get-TaniRapor).PSObject.Properties.Name -contains 'ispName' | Should Be $false
     }
     It 'bozuk ayarlarda da yalnız hata durumu raporlar' {
         Mock Read-Ayarlar { throw 'C:\Users\secret-user\broken.json' }
@@ -1908,5 +2033,114 @@ Describe 'alan-ekle, alan-sil ve alan-listele' {
         } finally {
             $Script:JsonModu = $eskiJson
         }
+    }
+}
+
+Describe 'Liste kategorileri' {
+    function New-KategoriKurulumu {
+        $Script:KurulumDizini = Join-Path $TestDrive ('kurulum-' + [Guid]::NewGuid().ToString('N'))
+        $Script:VeriDizini = Join-Path $Script:KurulumDizini 'veri'
+        $Script:KategoriDosyasi = Join-Path $Script:VeriDizini 'kategoriler.json'
+        New-Item -ItemType Directory -Path (Join-Path $Script:KurulumDizini 'listeler'), $Script:VeriDizini -Force | Out-Null
+        @('# baslik', 'genel.example', '# [sohbet]', 'sohbet.example', '# [oyun]', '# Oyun yorumu', 'oyun.example', 'cdn-oyun.example') |
+            Set-Content (Join-Path $Script:KurulumDizini 'listeler\turkiye.txt') -Encoding UTF8
+        @('# Kullanıcı', 'ozel.example') | Set-Content (Join-Path $Script:KurulumDizini 'listeler\kullanici.txt') -Encoding UTF8
+    }
+    BeforeEach {
+        $script:EskiKategoriDegerleri = @($Script:KurulumDizini, $Script:VeriDizini, $Script:KategoriDosyasi)
+        Mock Get-Hizmet { $null }
+        Mock Baslik { }
+        Mock Basari { }
+        Mock Yaz { }
+    }
+    AfterEach {
+        $Script:KurulumDizini, $Script:VeriDizini, $Script:KategoriDosyasi = $script:EskiKategoriDegerleri
+    }
+
+    It 'başlıkları okur, kapalı kategoriyi atlar ve başlıksız alanları her zaman tutar' {
+        New-KategoriKurulumu
+        $dosyalar = Get-ListeDosyalari $Script:KurulumDizini
+        $k = Get-ListeKategorileri $dosyalar
+        @($k.Keys) -join ',' | Should Be 'sohbet,oyun'
+        $k['oyun'].Count | Should Be 2
+        $alanlar = @(Read-AlanAdlari $dosyalar @('oyun'))
+        $alanlar -contains 'oyun.example' | Should Be $false
+        $alanlar -contains 'genel.example' | Should Be $true
+        $alanlar -contains 'sohbet.example' | Should Be $true
+        $alanlar -contains 'ozel.example' | Should Be $true
+    }
+    It 'kategori kapatınca birleşik listeden çıkarır, açınca geri ekler' {
+        New-KategoriKurulumu
+        Mock Read-Ayarlar { [pscustomobject]@{ hedefler = @('discord.com') } }
+        Set-KategoriDurumu 'OYUN' $false | Should Be $true
+        $liste = Get-Content (Join-Path $Script:KurulumDizini 'liste.txt')
+        $liste -contains 'oyun.example' | Should Be $false
+        $liste -contains 'discord.com' | Should Be $true
+        @(Get-KapaliKategoriler) -join ',' | Should Be 'oyun'
+        Set-KategoriDurumu 'oyun' $false | Should Be $false
+        Set-KategoriDurumu 'oyun' $true | Should Be $true
+        (Get-Content (Join-Path $Script:KurulumDizini 'liste.txt')) -contains 'oyun.example' | Should Be $true
+        @(Get-KapaliKategoriler).Count | Should Be 0
+    }
+    It 'kayıtlı test hedefi kategorideyse kapatmayı reddeder' {
+        New-KategoriKurulumu
+        Mock Read-Ayarlar { [pscustomobject]@{ hedefler = @('www.oyun.example') } }
+        { Set-KategoriDurumu 'oyun' $false } | Should Throw 'Kayıtlı test hedefi bu kategoride'
+        Test-Path $Script:KategoriDosyasi | Should Be $false
+    }
+    It 'bilinmeyen veya geçersiz kategori adını reddeder' {
+        New-KategoriKurulumu
+        Mock Read-Ayarlar { $null }
+        { Set-KategoriDurumu 'yok' $false } | Should Throw 'Bilinmeyen kategori'
+        { Set-KategoriDurumu '../x' $false } | Should Throw 'Geçersiz kategori adı'
+    }
+    It 'bozuk kategori dosyası hiçbir kategoriyi kapatmaz' {
+        New-KategoriKurulumu
+        Mock Uyari { }
+        '{"kapali":[1,"../x","oyun"]}' | Set-Content $Script:KategoriDosyasi
+        @(Get-KapaliKategoriler) -join ',' | Should Be 'oyun'
+        'bozuk' | Set-Content $Script:KategoriDosyasi
+        @(Get-KapaliKategoriler).Count | Should Be 0
+    }
+    It 'depodaki turkiye.txt kategorileri tanımlar' {
+        $k = Get-ListeKategorileri @((Join-Path $PSScriptRoot '..\listeler\turkiye.txt'))
+        @($k.Keys) -join ',' | Should Be 'sohbet,oyun,okuma'
+    }
+}
+
+Describe 'bul -Onizleme' {
+    It 'ayar kaydetmez, hizmet komutunu değiştirmez ve farkı gösterir' {
+        Mock Read-Ayarlar { [pscustomobject]@{ profil = 'modern-9'; arg = '-9'; genel = $false; dns = $null } }
+        Mock Invoke-Bul {
+            $Kaydetme | Should Be $true
+            [pscustomobject]@{ profil = 'modern-5'; arg = '-5'; genel = $false; dns = $null }
+        }
+        Mock Save-Ayarlar { throw 'Ayar kaydedilmemeli.' }
+        Mock Update-HizmetKomutu { throw 'Hizmet komutu değişmemeli.' }
+        Mock Baslik { }
+        Mock Yaz { }
+        Mock Uyari { }
+        Mock Basari { }
+        $y = Invoke-BulOnizleme -Hedefler @('discord.com')
+        $y.profil | Should Be 'modern-5'
+        Assert-MockCalled Yaz -Scope It -ParameterFilter { $Metin -match 'modern-9 -> modern-5' }
+        Assert-MockCalled Uyari -Scope It -ParameterFilter { $Metin -match 'kur -Hedef discord.com' }
+    }
+}
+
+Describe 'Depodaki alan adı listeleri' {
+    $listeler = @(Get-ChildItem (Join-Path $PSScriptRoot '..\listeler') -Filter *.txt)
+    It '<Ad> yalnızca geçerli, tekrarsız alan adları içerir' -TestCases @($listeler | ForEach-Object { @{ Ad = $_.Name; Yol = $_.FullName } }) {
+        param($Ad, $Yol)
+        $alanlar = @(Get-Content -LiteralPath $Yol -Encoding UTF8 |
+            ForEach-Object { ($_ -replace '#.*$', '').Trim() } | Where-Object { $_ })
+        @($alanlar | Where-Object { $_ -cne $_.ToLowerInvariant() }).Count | Should Be 0
+        @($alanlar | Where-Object { -not (Test-AlanAdi $_) }).Count | Should Be 0
+        @($alanlar | Group-Object | Where-Object Count -gt 1).Count | Should Be 0
+        $alanlar.Count | Should BeLessThan 5001
+    }
+    It 'turkiye.txt güncelleme denetiminin alt sınırını karşılar' {
+        @(Get-Content (Join-Path $PSScriptRoot '..\listeler\turkiye.txt') -Encoding UTF8 |
+            ForEach-Object { ($_ -replace '#.*$', '').Trim() } | Where-Object { $_ }).Count | Should BeGreaterThan 2
     }
 }

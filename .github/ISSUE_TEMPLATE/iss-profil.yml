@@ -1,0 +1,35 @@
+name: İSS profil bildirimi
+description: Hangi profilin internet sağlayıcınızda çalıştığını bildirin
+labels: [profil]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Bu bilgiler, `bul` komutunun sağlayıcınızda doğru profili önce denemesi için kullanılır.
+        `durum` çıktısındaki "Profil" ve "İSS" satırlarını kopyalayın; IP adresi paylaşmayın.
+  - type: input
+    id: iss
+    attributes:
+      label: İSS ve AS numarası
+      placeholder: Türk Telekom (AS9121)
+    validations:
+      required: true
+  - type: input
+    id: profil
+    attributes:
+      label: Çalışan profil
+      placeholder: modern-5
+    validations:
+      required: true
+  - type: input
+    id: hat
+    attributes:
+      label: Hat türü ve şehir (isteğe bağlı)
+      placeholder: Fiber, İstanbul
+  - type: input
+    id: tarih
+    attributes:
+      label: Denendiği tarih
+      placeholder: 2026-12-06
+    validations:
+      required: true

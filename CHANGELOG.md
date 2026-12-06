@@ -5,6 +5,13 @@ Bu dosya GoodbyeDPI-TR sürüm değişikliklerini özetler.
 ## [Unreleased] (v1.2.0 aday değişiklikleri — VM sürüm kapısı bekleniyor)
 
 ### Added
+- **Liste kategorileri:** `turkiye.txt` içinde `# [sohbet]`, `# [oyun]`, `# [okuma]` başlıkları; `kategori-listele [-Json]`, `kategori-kapat -Kategori`, `kategori-ac -Kategori` (kayıtlı test hedefi kategorideyse kapatma reddedilir; eski sürümler başlıkları yorum olarak okur).
+- `bul -Onizleme`: profil/DNS arar, kaydetmez ve mevcut ayarla farkı gösterir.
+- `rapor -IssDahil`: isteğe bağlı olarak kayıtlı İSS adı ve AS numarasını ekler.
+- Yeni sürüm bildirimi (`durum` ve menü; `GDPI_TR_GUNCELLEME_DENETIMI=0` ile kapatılır; etiket katı doğrulanır, hiçbir şey indirilmez).
+- Bekçi, SCM kurtarma denemeleri tükenen çökmüş hizmeti (çıkış kodu 1066/1067) saatte en çok bir kez yeniden başlatır; son değişikliğini kaydeder ve `durum` / `durum -Json` gösterir.
+- README "Gizlilik/Privacy" bölümü, araca özgü `SECURITY.md` tehdit modeli, Türkçe issue şablonları, depodaki listeleri doğrulayan Pester testi.
+- CI `release` işi `docs/vm-kanit/<etiket>.md` VM kanıtı (`Karar: GEÇTİ`) olmadan yayımlamaz; VM kontrol listesine Bölüm 8 (oyun/anti-cheat) eklendi.
 - **`hiz` ölçüm paketi:**
   - `hiz`: DNS, TCP, TLS, sunucu bekleme ve ilk bayt sürelerini ortanca/p90 olarak ölçer (yönetici gerekmez).
   - `hiz -Kaydet` / `hiz -Gecmis`: kullanıcı bazlı ölçüm geçmişi (`%LOCALAPPDATA%\GoodbyeDPI-TR\olcumler.json`, son 50 kayıt) ve 30 ms + %20 eşikli karşılaştırma.
@@ -22,14 +29,24 @@ Bu dosya GoodbyeDPI-TR sürüm değişikliklerini özetler.
   - Doğrulanabilir SHA-256 release ZIP paketi (`scripts/package-release.ps1`).
 
 ### Changed
+- DNS: Yandex yalnızca son çare adayıdır; başka aday çalışırken histerezisle korunmaz.
+- `kaldir` artık `bin` dahil tüm kurulum klasörünü siler; bu kurulumun WinDivert sürücüsünün kapanmasını bekler, kullanımdaki dosyaları yeniden başlatmada silinmek üzere işaretler ve kilit dosyasını temizler. Başka araçların WinDivert kayıtlarına dokunulmaz.
+- Eski `GoodbyeDPI` hizmeti hatası `kaldir -Eski` (menüde 7) seçeneğini gösterir.
 - Profil seçimi ilk çalışan profilde durmak yerine güvenli adaylar arasında ölçülen hıza göre seçim yapar (`--set-ttl` profilleri yalnızca gerekirse denenir).
 - DNS seçimi doğrudan UDP gecikme ölçümü ve histerezis (%20 + 15 ms) kullanır.
 - Bekçi görevi DNS denetimini üç kez dener, profil/DNS değişmediyse hizmeti gereksiz yeniden başlatmaz ve başarısız liste güncellemesini 1 saat sonra yeniden dener.
 
 ### Security & Reliability
+- `GoodbyeDPI-TR.cmd` `powershell.exe` ve `net.exe`'yi tam yolla çağırır.
+- `hiz -Indirme` yönlendirmeler dahil yalnızca HTTPS kullanır (`--proto =https --proto-redir =https`).
+
+### Not done (decisions)
+- Sistem genelinde DoH ayarı: araç sistem DNS ayarını değiştirmez; test edilmemiş sistem değişikliği eklenmedi.
+- IPv6 AAAA engel denetimi: Türkiye'de bilinen IPv6 engel adresi kanıtı yok; yanlış pozitif riski nedeniyle eklenmedi.
+- Build provenance attestation: eylem incelenmiş bir commit SHA'sına sabitlenmeden eklenmeyecek.
 - Atomik JSON yazma + `.bak` yedekleme, bekçi durum şema doğrulaması ve ortak işlem kilidi (`Invoke-KilitliIslem`).
 - Kurulum, yükseltme, görev/kısayol kaydı ve liste güncellemelerinde tam rollback.
-- Yabancı GoodbyeDPI işlemlerini durdurmama ve paylaşılan WinDivert sürücüsünü kaldırmama koruması.
+- Yabancı GoodbyeDPI işlemlerini ve başka araçların WinDivert kayıtlarını değiştirmeme koruması.
 - Boş `catch` blokları temizlendi ve `PSAvoidUsingEmptyCatchBlock` CI'da etkinleştirildi.
 
 ## [1.1.1] - 2026-10-21

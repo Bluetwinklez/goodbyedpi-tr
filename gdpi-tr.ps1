@@ -98,6 +98,12 @@ $Script:GunlukDosyasi = Join-Path $Script:VeriDizini 'bekci.log'
 $Script:KaynakDizini = $PSScriptRoot
 $Script:KaldirmaAnahtari = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GoodbyeDPI-TR'
 $Script:Kisayol = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\GoodbyeDPI-TR.lnk'
+# Sık kullanılan işlemler için ek Başlat menüsü kısayolları (ana kısayolun yanında).
+$Script:EkKisayollar = @(
+    @{ Ad = 'GoodbyeDPI-TR - 1 saat duraklat'; Arguman = 'duraklat -Dakika 60'; Aciklama = 'Hizmeti 1 saat duraklatır; süre dolunca bekçi açar' }
+    @{ Ad = 'GoodbyeDPI-TR - Devam'; Arguman = 'devam'; Aciklama = 'Duraklatılmış hizmeti yeniden açar' }
+    @{ Ad = 'GoodbyeDPI-TR - Durum'; Arguman = 'durum'; Aciklama = 'Hizmet, bekçi ve bağlantı durumunu gösterir' }
+)
 $Script:ListeUrl = 'https://raw.githubusercontent.com/Bluetwinklez/goodbyedpi-tr/main/listeler/turkiye.txt'
 $Script:ProjeUrl = 'https://github.com/Bluetwinklez/goodbyedpi-tr'
 # Yeni sürüm denetimi (durum ve menü). GDPI_TR_GUNCELLEME_DENETIMI=0 ile kapatılır.
@@ -2223,6 +2229,11 @@ function Get-KaldirmaDegerleri {
     }
 }
 
+function Get-EkKisayolYollari {
+    $klasor = Split-Path $Script:Kisayol
+    foreach ($e in $Script:EkKisayollar) { Join-Path $klasor ($e.Ad + '.lnk') }
+}
+
 function Install-Kisayollar {
     $cmd = Join-Path $Script:KurulumDizini 'GoodbyeDPI-TR.cmd'
     $kabuk = New-Object -ComObject WScript.Shell
@@ -2231,6 +2242,16 @@ function Install-Kisayollar {
     $k.WorkingDirectory = $Script:KurulumDizini
     $k.Description = 'GoodbyeDPI-TR menüsü'
     $k.Save()
+    $klasor = Split-Path $Script:Kisayol
+    foreach ($e in $Script:EkKisayollar) {
+        # Argümanlar sabit tablodan gelir; başlatıcı yükseltme isteyip pencereyi açık tutar.
+        $k = $kabuk.CreateShortcut((Join-Path $klasor ($e.Ad + '.lnk')))
+        $k.TargetPath = $cmd
+        $k.Arguments = $e.Arguman
+        $k.WorkingDirectory = $Script:KurulumDizini
+        $k.Description = $e.Aciklama
+        $k.Save()
+    }
 
     if (-not (Test-Path -LiteralPath $Script:KaldirmaAnahtari)) {
         New-Item -Path $Script:KaldirmaAnahtari | Out-Null
@@ -2247,12 +2268,15 @@ function Get-BekciGorevi {
 }
 
 function Get-KurulumKayitYedegi {
-    $yedek = @{ GorevXml = $null; Kisayol = $null; AnahtarVardi = $false; Degerler = @{} }
+    $yedek = @{ GorevXml = $null; Kisayol = $null; EkKisayollar = @{}; AnahtarVardi = $false; Degerler = @{} }
     if (Get-BekciGorevi) {
         $yedek.GorevXml = Export-ScheduledTask -TaskName $Script:GorevAdi -TaskPath '\'
         if (-not $yedek.GorevXml) { throw 'Mevcut bekçi görevi yedeklenemedi.' }
     }
     if ([IO.File]::Exists($Script:Kisayol)) { $yedek.Kisayol = [IO.File]::ReadAllBytes($Script:Kisayol) }
+    foreach ($yol in @(Get-EkKisayolYollari)) {
+        $yedek.EkKisayollar[$yol] = if ([IO.File]::Exists($yol)) { [IO.File]::ReadAllBytes($yol) } else { $null }
+    }
     if (Test-Path -LiteralPath $Script:KaldirmaAnahtari) {
         $yedek.AnahtarVardi = $true
         $anahtar = Get-Item -LiteralPath $Script:KaldirmaAnahtari
@@ -2288,6 +2312,16 @@ function Restore-KurulumKayitlari($Yedek, [bool]$KisayolaDokunuldu) {
                 [IO.File]::WriteAllBytes($Script:Kisayol, $Yedek.Kisayol)
             } elseif ([IO.File]::Exists($Script:Kisayol)) {
                 [IO.File]::Delete($Script:Kisayol)
+            }
+            if ($null -ne $Yedek.EkKisayollar) {
+                foreach ($yol in @(Get-EkKisayolYollari)) {
+                    $onceki = $Yedek.EkKisayollar[$yol]
+                    if ($null -ne $onceki) {
+                        [IO.File]::WriteAllBytes($yol, $onceki)
+                    } elseif ([IO.File]::Exists($yol)) {
+                        [IO.File]::Delete($yol)
+                    }
+                }
             }
         } catch { $hatalar += "Kısayol: $($_.Exception.Message)" }
         try {
@@ -2526,7 +2560,7 @@ function Invoke-Kaldir {
     if ($Eski) {
         if (Remove-Hizmet 'GoodbyeDPI') { Basari 'Eski GoodbyeDPI hizmeti kaldırıldı' }
     }
-    foreach ($y in @($Script:Kisayol, $Script:KaldirmaAnahtari)) {
+    foreach ($y in @(@($Script:Kisayol) + @(Get-EkKisayolYollari) + @($Script:KaldirmaAnahtari))) {
         if (-not (Test-Path -LiteralPath $y)) { continue }
         if ($y -eq $Script:KaldirmaAnahtari -and (Get-ChildItem -LiteralPath $y)) {
             throw 'Kaldırma kaydında beklenmeyen alt anahtar var.'

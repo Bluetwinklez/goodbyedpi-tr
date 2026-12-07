@@ -23,7 +23,7 @@ A Windows installation, diagnostics, and service manager for [GoodbyeDPI](https:
 3. Extract the archive and double-click **`GoodbyeDPI-TR.cmd`** (requests administrator elevation).
 4. Choose **1) Find working settings and install** from the menu.
 
-After installation, the tool lives under `C:\Program Files\GoodbyeDPI-TR` with a Start Menu shortcut and an entry in Apps & Features; you can delete the extracted download folder.
+After installation, the tool lives under `C:\Program Files\GoodbyeDPI-TR` with Start Menu shortcuts (the menu, plus *1 saat duraklat*, *Devam* and *Durum* for one-click pause, resume and status) and an entry in Apps & Features; you can delete the extracted download folder.
 
 ---
 

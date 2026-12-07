@@ -2004,13 +2004,23 @@ Describe 'Bekçi kararlılığı' {
         }
         It 'hizmet interneti bozduğu için durdurulduysa aynı profil çıksa da yeniden başlatmak için uygular' {
             $script:InternetCagri = 0
-            Mock Test-Internet { $script:InternetCagri++; $script:InternetCagri -ge 2 }
+            # Hizmet açıkken iki ardışık başarısız denetim, kapalıyken başarılı denetim.
+            Mock Test-Internet { $script:InternetCagri++; $script:InternetCagri -ge 3 }
             Mock Stop-Hizmet { }
             Mock Invoke-Bul { [pscustomobject]@{ profil = 'modern-9'; arg = '-9'; genel = $false; hedefler = @('x.example')
                 dns = @{ Ad = 'Quad9'; V4 = '9.9.9.10'; Port = 9953; V6Etkin = $false } } }
             Invoke-Bekci
             @($script:Guncellenen) -join ',' | Should Be 'modern-9'
             $script:Durum.durduruldu | Should BeNullOrEmpty
+        }
+        It 'tek başarısız internet denetiminde hizmeti durdurmaz' {
+            $script:InternetCagri = 0
+            Mock Test-Internet { $script:InternetCagri++; $script:InternetCagri -ge 2 }
+            Mock Stop-Hizmet { throw 'Geçici kesintide hizmet durdurulmamalı.' }
+            Mock Test-Hedefler { $s = [ordered]@{}; foreach ($h in $Hedefler) { $s[$h] = $true }; $s }
+            Invoke-Bekci
+            Assert-MockCalled Stop-Hizmet -Times 0 -Exactly -Scope It
+            $script:Durum.durdurmaNedeni | Should BeNullOrEmpty
         }
         It 'DNS denetimini üç denemeyle yapar' {
             $script:DnsDeneme = $null

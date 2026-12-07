@@ -3292,8 +3292,15 @@ function Invoke-Bekci {
         $durum.durduruldu = $null; $durum.durdurmaNedeni = $null
     }
 
-    # 3) Hizmet genel interneti bozuyor mu?
-    if (-not (Test-Internet)) {
+    # 3) Hizmet genel interneti bozuyor mu? Tek bir yavaş yanıt hizmeti saatlerce durdurmasın:
+    #    hizmet açıkken iki ardışık denetim başarısız olmalı, kapalıyken bağlantı gelmeli.
+    $internetVar = Test-Internet
+    if (-not $internetVar) {
+        Start-Sleep -Seconds 3
+        $internetVar = Test-Internet
+        if ($internetVar) { Yaz 'Geçici bağlantı kesintisi; hizmete dokunulmadı.' }
+    }
+    if (-not $internetVar) {
         Stop-Hizmet $Script:HizmetAdi
         Start-Sleep -Seconds 2
         if (-not (Test-Internet)) {

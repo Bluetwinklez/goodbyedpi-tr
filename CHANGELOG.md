@@ -45,6 +45,7 @@ Bu dosya GoodbyeDPI-TR sürüm değişikliklerini özetler.
 
 ### Security & Reliability
 - Bekçi, hizmetin interneti bozduğuna karar vermeden önce hizmet açıkken iki ardışık başarısız denetim ister. Önceden tek bir yavaş yanıt hizmeti durdurup saatlerce kapalı bırakabiliyordu.
+- `%LOCALAPPDATA%\GoodbyeDPI-TR` klasörü ya da içindeki dosyalar bir bağlantıysa (junction veya symlink) ölçüm geçmişi ve sürüm önbelleği yazılmaz. `kaldir -Temizle` de o klasörde bir şey silmez. Böylece aynı kullanıcı, yönetici yetkisiyle yapılan yazma ve silme işlemlerini başka bir klasöre yönlendiremez.
 - CI: checkout adımları GitHub token'ını `.git/config` içinde bırakmaz (`persist-credentials: false`). `release` işi, etiketlenen commit main dalında değilse yayımlamayı reddeder. İşlere 30 dakikalık zaman aşımı eklendi.
 - Otomatik liste güncellemesi (bekçi) olağandışı değişikliği reddeder: mevcut alanların yarısından fazlasını silen veya listeyi üç katından fazla büyüten indirme uygulanmaz. `liste-guncelle` ile elle istenirse uyarıyla uygulanır. Liste main dalından imzasız geldiği için hatalı bir birleştirmenin tüm kullanıcılara ertesi gün yayılmasını sınırlar.
 - Bekçi, yanıt vermeyen DNS yerine yenisini uygulayamazsa hizmeti artık eski (ölü) DNS ile çalışır bırakmaz; durdurur ve `dns` nedeniyle kaydeder. Önceden geri alma tüm bilgisayarın ad çözümlemesini 15 dakikada bir yeniden bozabiliyordu.

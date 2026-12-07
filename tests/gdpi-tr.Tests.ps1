@@ -2516,6 +2516,64 @@ Describe 'test -Json ve durum kategorileri' {
     }
 }
 
+Describe 'Kullanıcı klasöründe bağlantı koruması' {
+    BeforeEach {
+        $Script:EskiOlcumDosyasi = $Script:OlcumDosyasi
+        $kok = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $Script:BaglantiHedefi = Join-Path $kok 'baska-yer'
+        New-Item -ItemType Directory -Path $Script:BaglantiHedefi -Force | Out-Null
+        $baglanti = Join-Path $kok 'GoodbyeDPI-TR'
+        # Windows'ta junction yönetici yetkisi istemez; diğer sistemlerde sembolik bağlantı kullanılır.
+        $tur = if ($env:OS -eq 'Windows_NT') { 'Junction' } else { 'SymbolicLink' }
+        New-Item -ItemType $tur -Path $baglanti -Value $Script:BaglantiHedefi | Out-Null
+        $Script:OlcumDosyasi = Join-Path $baglanti 'olcumler.json'
+    }
+    AfterEach {
+        $Script:OlcumDosyasi = $Script:EskiOlcumDosyasi
+    }
+
+    It 'bağlantı olmayan klasörü yönlendirmeli saymaz' {
+        $Script:OlcumDosyasi = Join-Path $TestDrive ([guid]::NewGuid().ToString('N') + '\GoodbyeDPI-TR\olcumler.json')
+        New-Item -ItemType Directory -Path (Split-Path $Script:OlcumDosyasi) -Force | Out-Null
+        Test-KullaniciYoluYonlendirmeli @($Script:OlcumDosyasi) | Should Be $false
+    }
+
+    It 'bağlantılı klasöre ölçüm yazmaz' {
+        Test-KullaniciYoluYonlendirmeli @($Script:OlcumDosyasi) | Should Be $true
+        $kayit = [pscustomobject]@{ Zaman = '2026-01-01T00:00:00Z'; Tekrar = 3; Hizmet = 'Running'; Profil = 'modern-9'; Hedefler = @() }
+        { Add-OlcumKaydi $kayit } | Should Throw 'bağlantı'
+        @(Get-ChildItem -LiteralPath $Script:BaglantiHedefi -Force).Count | Should Be 0
+    }
+
+    It 'sürüm önbelleğini bağlantılı klasöre yazmaz' {
+        Save-SurumOnbellegi 'v1.2.3' $true
+        @(Get-ChildItem -LiteralPath $Script:BaglantiHedefi -Force).Count | Should Be 0
+    }
+
+    It 'kaldir -Temizle bağlantının hedefindeki dosyaları silmez' {
+        '[]' | Set-Content (Join-Path $Script:BaglantiHedefi 'olcumler.json')
+        $eski = @($Script:KurulumDizini, $Script:EskiVeriDizini, $Script:Kisayol, $Script:KaldirmaAnahtari)
+        $Script:KurulumDizini = Join-Path $TestDrive 'yok-kurulum'
+        $Script:EskiVeriDizini = Join-Path $TestDrive 'yok-eski'
+        $Script:Kisayol = Join-Path $TestDrive 'yok-kisayol'
+        $Script:KaldirmaAnahtari = Join-Path $TestDrive 'yok-anahtar'
+        try {
+            Mock Assert-KurulumSilmeYolu { }
+            Mock Remove-Hizmet { $false }
+            Mock Get-BekciGorevi { }
+            Mock Baslik { }
+            Mock Yaz { }
+            Mock Basari { }
+            Mock Uyari { }
+            Invoke-Kaldir -Temizle
+            Test-Path (Join-Path $Script:BaglantiHedefi 'olcumler.json') | Should Be $true
+            Assert-MockCalled Uyari -ParameterFilter { $Metin -like '*bağlantı*' } -Times 1 -Exactly
+        } finally {
+            $Script:KurulumDizini, $Script:EskiVeriDizini, $Script:Kisayol, $Script:KaldirmaAnahtari = $eski
+        }
+    }
+}
+
 Describe 'kaldir -Temizle' {
     It 'ölçüm geçmişini yalnızca -Temizle ile siler' {
         $eski = @($Script:KurulumDizini, $Script:EskiVeriDizini, $Script:Kisayol, $Script:KaldirmaAnahtari, $Script:OlcumDosyasi)

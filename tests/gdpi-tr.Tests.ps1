@@ -254,6 +254,18 @@ Describe 'Invoke-Kaldir' {
             Assert-MockCalled Wait-KurulumSurucusuKalkar -Times 0 -Exactly -Scope It
         }
     }
+    It 'ana ve ek Başlat menüsü kısayollarını siler' {
+        Invoke-GeciciKaldirma {
+            $yollar = @(@($Script:Kisayol) + @(Get-EkKisayolYollari))
+            foreach ($y in $yollar) { [IO.File]::WriteAllBytes($y, [byte[]]@(1)) }
+            Mock Assert-KurulumSilmeYolu { }
+            Mock Remove-Hizmet { $false }
+            Mock Get-BekciGorevi { }
+            Mock Remove-KurulumDizini { Remove-Item -LiteralPath $Script:KurulumDizini -Recurse -Force; $true }
+            Invoke-Kaldir
+            foreach ($y in $yollar) { Test-Path -LiteralPath $y | Should Be $false }
+        }
+    }
     It 'kendi sürücüsü yüklüyse kapanmasını bekler, silinemeyeni yeniden başlatmaya bırakır' {
         Invoke-GeciciKaldirma {
             Mock Assert-KurulumSilmeYolu { }
@@ -924,6 +936,41 @@ Describe 'Invoke-Kur' {
 }
 
 Describe 'Restore-KurulumKayitlari' {
+    It 'ek kısayolları kurulumdan önceki hâline döndürür' {
+        $eskiKisayol = $Script:Kisayol
+        $eskiAnahtar = $Script:KaldirmaAnahtari
+        $Script:Kisayol = Join-Path $TestDrive ([guid]::NewGuid().ToString('N') + '\GoodbyeDPI-TR.lnk')
+        $Script:KaldirmaAnahtari = Join-Path $TestDrive 'olmayan-kayit'
+        try {
+            New-Item -ItemType Directory -Path (Split-Path $Script:Kisayol) -Force | Out-Null
+            $ek = @(Get-EkKisayolYollari)
+            $ek.Count | Should Be 3
+            # Kurulumdan önce: yalnızca ilk ek kısayol vardı. Kurulum hepsini yazdı.
+            $yedek = @{ GorevXml = $null; Kisayol = $null; AnahtarVardi = $false; EkKisayollar = @{} }
+            $yedek.EkKisayollar[$ek[0]] = [byte[]]@(4, 5)
+            $yedek.EkKisayollar[$ek[1]] = $null
+            $yedek.EkKisayollar[$ek[2]] = $null
+            foreach ($y in $ek) { [IO.File]::WriteAllBytes($y, [byte[]]@(7)) }
+            [IO.File]::WriteAllBytes($Script:Kisayol, [byte[]]@(7))
+            Mock Get-BekciGorevi { }
+            Restore-KurulumKayitlari $yedek $true
+            ([IO.File]::ReadAllBytes($ek[0]) -join ',') | Should Be '4,5'
+            [IO.File]::Exists($ek[1]) | Should Be $false
+            [IO.File]::Exists($ek[2]) | Should Be $false
+            [IO.File]::Exists($Script:Kisayol) | Should Be $false
+        } finally {
+            $Script:Kisayol = $eskiKisayol
+            $Script:KaldirmaAnahtari = $eskiAnahtar
+        }
+    }
+
+    It 'ek kısayol argümanları yalnızca bilinen komutları çalıştırır' {
+        foreach ($e in $Script:EkKisayollar) {
+            ($e.Arguman -split ' ')[0] | Should BeIn @('duraklat', 'devam', 'durum')
+            $e.Ad | Should Match '^GoodbyeDPI-TR - '
+        }
+    }
+
     It 'bekçi kaydı geri yüklenemezse bile kısayolu geri yükler' {
         $eskiKisayol = $Script:Kisayol
         $eskiAnahtar = $Script:KaldirmaAnahtari

@@ -37,7 +37,7 @@ Türkiye ağ koşulları için [GoodbyeDPI](https://github.com/ValdikSS/GoodbyeD
 3. Klasöre çıkarıp **`GoodbyeDPI-TR.cmd`** dosyasına çift tıklayın (yönetici izni ister).
 4. Menüden **1) Çalışan ayarı bul ve kur (önerilen)** seçeneğini seçin.
 
-Kurulum sonrası araç `C:\Program Files\GoodbyeDPI-TR` altında kalır, Başlat menüsüne ve Programlar ve Özellikler listesine eklenir; indirdiğiniz klasörü silebilirsiniz.
+Kurulum sonrası araç `C:\Program Files\GoodbyeDPI-TR` altında kalır, Başlat menüsüne (menü ile tek tıkla kullanım için *1 saat duraklat*, *Devam* ve *Durum* kısayolları) ve Programlar ve Özellikler listesine eklenir; indirdiğiniz klasörü silebilirsiniz.
 
 ---
 

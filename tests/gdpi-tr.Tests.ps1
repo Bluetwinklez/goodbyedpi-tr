@@ -2814,3 +2814,153 @@ Describe 'Yükseltilmiş süreç yolları' {
         $kaynak.IndexOf('Is64BitProcess') | Should BeLessThan $kaynak.IndexOf('if ($Json) {')
     }
 }
+
+Describe 'yedekle ve geri-yukle' {
+    function New-YedekKurulumu {
+        $Script:KurulumDizini = Join-Path $TestDrive ('yedek-' + [Guid]::NewGuid().ToString('N'))
+        $Script:VeriDizini = Join-Path $Script:KurulumDizini 'veri'
+        $Script:KategoriDosyasi = Join-Path $Script:VeriDizini 'kategoriler.json'
+        $Script:AyarDosyasi = Join-Path $Script:VeriDizini 'ayarlar.json'
+        $Script:AyarGecmisiDosyasi = Join-Path $Script:VeriDizini 'ayar-gecmisi.json'
+        New-Item -ItemType Directory -Path (Join-Path $Script:KurulumDizini 'listeler'), $Script:VeriDizini -Force | Out-Null
+        @('# [sohbet]', 'sohbet.example', '# [oyun]', 'oyun.example') |
+            Set-Content (Join-Path $Script:KurulumDizini 'listeler\turkiye.txt') -Encoding UTF8
+        @('# Kullanıcı', 'ozel.example') | Set-Content (Join-Path $Script:KurulumDizini 'listeler\kullanici.txt') -Encoding UTF8
+        $dns = [pscustomobject]@{ Ad = 'Quad9 (filtresiz)'; V4 = '9.9.9.10'; V6 = '2620:fe::10'; Port = 9953; V6Etkin = $false }
+        Save-Json ([pscustomobject]@{ profil = 'modern-9'; arg = '-9'; dns = $dns; genel = $false; hedefler = @('discord.com'); iss = 'Gizli ISS'; asn = '9121' }) $Script:AyarDosyasi
+        '{"kapali":["oyun"]}' | Set-Content $Script:KategoriDosyasi
+    }
+    function Write-YedekJson($Nesne) {
+        $yol = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N') + '.json')
+        [IO.File]::WriteAllText($yol, ($Nesne | ConvertTo-Json -Depth 5))
+        return $yol
+    }
+    function New-YedekNesnesi {
+        [pscustomobject]@{
+            bicim = 'goodbyedpi-tr-yedek'; surum = 1; uygulama = '1.2.0'; tarih = '2026-12-01T10:00:00'
+            ayar = [pscustomobject]@{ profil = 'modern-5'; dns = $null; genel = $false; hedefler = @('ornek.com') }
+            kullanici = @('yeni.example'); kapali = @('sohbet')
+        }
+    }
+    BeforeEach {
+        $script:EskiYedekDegerleri = @($Script:KurulumDizini, $Script:VeriDizini, $Script:KategoriDosyasi, $Script:AyarDosyasi, $Script:AyarGecmisiDosyasi)
+        Mock Get-Hizmet { $null }
+        Mock Get-GdpiHizmetBilgisi { [pscustomobject]@{ StartMode = 'Auto'; State = 'Running'; PathName = 'x' } }
+        Mock Baslik { }
+        Mock Basari { }
+        Mock Yaz { }
+        Mock Uyari { }
+    }
+    AfterEach {
+        $Script:KurulumDizini, $Script:VeriDizini, $Script:KategoriDosyasi, $Script:AyarDosyasi, $Script:AyarGecmisiDosyasi = $script:EskiYedekDegerleri
+    }
+
+    It 'yedek tercihleri içerir, İSS bilgisini içermez ve var olan dosyanın üzerine yazmaz' {
+        New-YedekKurulumu
+        $yol = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N') + '.json')
+        Invoke-Yedekle -Dosya $yol | Should Be $yol
+        $metin = [IO.File]::ReadAllText($yol)
+        $metin -match 'Gizli ISS' | Should Be $false
+        $metin -match '9121' | Should Be $false
+        $y = ConvertFrom-Json $metin
+        $y.bicim | Should Be 'goodbyedpi-tr-yedek'
+        $y.ayar.profil | Should Be 'modern-9'
+        $y.ayar.dns.V4 | Should Be '9.9.9.10'
+        @($y.kullanici) -join ',' | Should Be 'ozel.example'
+        @($y.kapali) -join ',' | Should Be 'oyun'
+        { Invoke-Yedekle -Dosya $yol } | Should Throw 'üzerine yazılmaz'
+    }
+    It 'yedeği kendi ürettiği dosyadan doğrulayıp aynen geri okur' {
+        New-YedekKurulumu
+        $yol = Invoke-Yedekle -Dosya (Join-Path $TestDrive ([Guid]::NewGuid().ToString('N') + '.json'))
+        $g = Read-YedekDosyasi $yol
+        $g.Profil | Should Be 'modern-9'
+        $g.Arg | Should Be '-9'
+        $g.Dns.Port | Should Be 9953
+        @($g.Kapali) -join ',' | Should Be 'oyun'
+        @($g.Uyarilar).Count | Should Be 0
+    }
+    It 'listeleri ve profili uygular, hedefi içeren kategoriyi açık bırakır' {
+        New-YedekKurulumu
+        $y = New-YedekNesnesi
+        $y.ayar.hedefler = @('sohbet.example')
+        Mock Update-HizmetKomutu { $script:YuklenenAyar = $Ayar }
+        Invoke-GeriYukle -Dosya (Write-YedekJson $y) | Should Be $true
+        $script:YuklenenAyar.profil | Should Be 'modern-5'
+        $script:YuklenenAyar.arg | Should Be '-5'
+        $script:YuklenenAyar.dns | Should Be $null
+        $script:YuklenenAyar.iss | Should Be 'Gizli ISS'
+        $kullanici = Get-Content (Join-Path $Script:KurulumDizini 'listeler\kullanici.txt')
+        $kullanici -contains 'yeni.example' | Should Be $true
+        $kullanici -contains 'ozel.example' | Should Be $false
+        @(Get-KapaliKategoriler).Count | Should Be 0
+        $liste = Get-Content (Join-Path $Script:KurulumDizini 'liste.txt')
+        $liste -contains 'oyun.example' | Should Be $true
+        $liste -contains 'yeni.example' | Should Be $true
+        Assert-MockCalled Uyari -Scope It -ParameterFilter { $Metin -match 'açık bırakıldı: sohbet' }
+    }
+    It '-Onizleme hiçbir şeyi değiştirmez' {
+        New-YedekKurulumu
+        $once = [IO.File]::ReadAllText((Join-Path $Script:KurulumDizini 'listeler\kullanici.txt'))
+        Mock Update-HizmetKomutu { throw 'Hizmet değişmemeli.' }
+        Invoke-GeriYukle -Dosya (Write-YedekJson (New-YedekNesnesi)) -Onizleme | Should Be $false
+        [IO.File]::ReadAllText((Join-Path $Script:KurulumDizini 'listeler\kullanici.txt')) | Should Be $once
+        Test-Path (Join-Path $Script:KurulumDizini 'liste.txt') | Should Be $false
+        @(Get-KapaliKategoriler) -join ',' | Should Be 'oyun'
+    }
+    It 'duraklatılmış hizmette listelere dokunmadan reddeder' {
+        New-YedekKurulumu
+        Mock Get-GdpiHizmetBilgisi { [pscustomobject]@{ StartMode = 'Disabled'; State = 'Stopped'; PathName = 'x' } }
+        Mock Update-HizmetKomutu { throw 'Hizmet değişmemeli.' }
+        { Invoke-GeriYukle -Dosya (Write-YedekJson (New-YedekNesnesi)) } | Should Throw 'Hiçbir şey değişmedi'
+        (Get-Content (Join-Path $Script:KurulumDizini 'listeler\kullanici.txt')) -contains 'ozel.example' | Should Be $true
+    }
+    It 'tanımsız profili, yabancı biçimi ve yeni biçim sürümünü reddeder' {
+        New-YedekKurulumu
+        Mock Update-HizmetKomutu { throw 'Hizmet değişmemeli.' }
+        $y = New-YedekNesnesi; $y.ayar.profil = '-9 --dns-addr 6.6.6.6'
+        { Invoke-GeriYukle -Dosya (Write-YedekJson $y) } | Should Throw 'tanımlı değil: (geçersiz ad)'
+        $y = New-YedekNesnesi; $y.bicim = 'baska'
+        { Read-YedekDosyasi (Write-YedekJson $y) } | Should Throw 'yedeği değil'
+        $y = New-YedekNesnesi; $y.surum = 2
+        { Read-YedekDosyasi (Write-YedekJson $y) } | Should Throw 'desteklenmiyor'
+        $y = New-YedekNesnesi; $y.surum = '1'
+        { Read-YedekDosyasi (Write-YedekJson $y) } | Should Throw 'desteklenmiyor'
+        $y = New-YedekNesnesi; $y.ayar.genel = 'true'
+        { Read-YedekDosyasi (Write-YedekJson $y) } | Should Throw 'kapsam'
+        (Get-Content (Join-Path $Script:KurulumDizini 'listeler\kullanici.txt')) -contains 'ozel.example' | Should Be $true
+    }
+    It 'komut satırına sızabilecek alan adlarını atlar, DNS''i yalnızca sabit tablodan alır' {
+        $y = New-YedekNesnesi
+        $y.kullanici = @('iyi.example', 'kotu.example --set-ttl 1', 'a.com"&calc', 42, 'IYI.example')
+        $y.ayar.hedefler = @('ornek.com', '..\..\x')
+        $y.ayar | Add-Member dns ([pscustomobject]@{ V4 = '9.9.9.10'; V6 = '6.6.6.6'; Port = 53; V6Etkin = $true }) -Force
+        $y.kapali = @('oyun', '../x', 7)
+        $g = Read-YedekDosyasi (Write-YedekJson $y)
+        @($g.Kullanici) -join ',' | Should Be 'iyi.example'
+        @($g.Hedefler) -join ',' | Should Be 'ornek.com'
+        @($g.Kapali) -join ',' | Should Be 'oyun'
+        $g.Dns.Port | Should Be 9953
+        $g.Dns.V6 | Should Be '2620:fe::10'
+        $g.Dns.V6Etkin | Should Be $true
+        @($g.Uyarilar).Count | Should Be 2
+
+        $y.ayar.dns = [pscustomobject]@{ V4 = '6.6.6.6'; Port = 53 }
+        $g = Read-YedekDosyasi (Write-YedekJson $y)
+        $g.Dns | Should Be $null
+        $g.DnsKoru | Should Be $true
+    }
+    It 'sınırları aşan veya bozuk dosyayı reddeder' {
+        $y = New-YedekNesnesi
+        $y.ayar.hedefler = @(1..21 | ForEach-Object { "h$_.example" })
+        { Read-YedekDosyasi (Write-YedekJson $y) } | Should Throw 'çok fazla test hedefi'
+        $buyuk = Join-Path $TestDrive 'buyuk.json'
+        [IO.File]::WriteAllText($buyuk, ('{"x":"' + ('a' * 1100000) + '"}'))
+        { Read-YedekDosyasi $buyuk } | Should Throw 'çok büyük'
+        $bozuk = Join-Path $TestDrive 'bozuk.json'
+        [IO.File]::WriteAllText($bozuk, '[1,2]')
+        { Read-YedekDosyasi $bozuk } | Should Throw 'geçerli JSON değil'
+        { Read-YedekDosyasi (Join-Path $TestDrive 'yok.json') } | Should Throw 'bulunamadı'
+        { Read-YedekDosyasi '' } | Should Throw '-Dosya'
+    }
+}

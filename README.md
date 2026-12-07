@@ -72,7 +72,7 @@ All `hiz` modes support **`-Json`** for structured output (only `-AB` requires e
 |---|---|---|
 | `.\gdpi-tr.ps1 liste-guncelle` | Admin | Download, validate, and apply `turkiye.txt` with rollback |
 | `.\gdpi-tr.ps1 alan-listele [-Json]` | User | List custom domains in `listeler/kullanici.txt` |
-| `.\gdpi-tr.ps1 alan-ekle -Hedef example.com` | Admin | Add a custom domain and safely reload the running service |
+| `.\gdpi-tr.ps1 alan-ekle -Hedef example.com` | Admin | Add a custom domain and safely reload the running service (pasted URLs and Turkish characters are accepted: `https://www.örnek.com/yol` becomes the punycode domain) |
 | `.\gdpi-tr.ps1 alan-sil -Hedef example.com` | Admin | Remove a custom domain and safely reload the running service |
 | `.\gdpi-tr.ps1 kategori-listele [-Json]` | User | Show list categories (`sohbet`, `oyun`, `okuma`) and whether each is on |
 | `.\gdpi-tr.ps1 kategori-kapat -Kategori oyun` | Admin | Exclude a category from the active list (refused if a saved test target is in it) |

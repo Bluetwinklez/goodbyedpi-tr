@@ -19,7 +19,7 @@ Anything that can change those files, or the lists the task downloads, can influ
 | Threat | Mitigation | Residual risk |
 |---|---|---|
 | Tampered GoodbyeDPI download | The archive and every extracted file are checked against pinned SHA-256 hashes before use. | The pinned upstream release itself is trusted. |
-| Standard user modifies settings or binaries used by SYSTEM | Everything lives under Program Files (admin-only write). Install refuses paths containing junctions or reparse points; uninstall re-checks before deleting. | An administrator account is fully trusted. |
+| Standard user modifies settings or binaries used by SYSTEM | Everything lives under Program Files (admin-only write). Uninstall refuses to delete when the install path or anything under it is a junction or reparse point. The operation lock file (`GoodbyeDPI-TR.lock`) is created with SYSTEM/Administrators-only permissions so a standard user cannot hold it open and block the watchdog. | An administrator account is fully trusted. |
 | Malicious list update (`raw.githubusercontent.com`) | Lists are parsed as domain names only (strict regex); options, paths and URLs are rejected. A failed or empty update keeps the previous list. | Whoever controls the `main` branch controls which domains are bypassed. Domain lists cannot execute code. |
 | Command-line injection into the service | Profiles come from a fixed table; DNS settings are validated as IP + port; the service command is rebuilt from validated fields only. | — |
 | Curl argument injection from user input | Targets must be bare domain names or IPs; download URLs must be strict `https://`. `--disable` ignores user curlrc; downloads only follow HTTPS redirects. | — |

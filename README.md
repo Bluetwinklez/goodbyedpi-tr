@@ -51,6 +51,7 @@ Command names remain Turkish. Most read-only commands work without elevation.
 | `.\gdpi-tr.ps1 kaldir -Temizle` | Admin | Also delete this user's measurement history |
 | `.\gdpi-tr.ps1 geri-al` | Admin | Return to the previous profile/DNS (undoes a watchdog or `bul` change; run again to go back further) |
 | `.\gdpi-tr.ps1 gunluk [-Son N]` | User | Show the last N watchdog log lines (default 50); stops and rollbacks are highlighted |
+| `.\gdpi-tr.ps1 profil-paylas` | User | Print a link that opens the ISP-profile issue form pre-filled with your ISP, AS number and working profile (nothing is sent automatically) |
 | `.\gdpi-tr.ps1 neden -Hedef example.com` | User | Explain why a site does not open: compares system DNS with encrypted DNS (DoH) and names the likely block (DNS / DPI / IP, which needs a VPN / interception) with a suggested next step |
 | `.\gdpi-tr.ps1 test [-Json]` | User | Test target sites; `-Json` returns structured results |
 

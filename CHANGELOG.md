@@ -5,6 +5,7 @@ Bu dosya GoodbyeDPI-TR sürüm değişikliklerini özetler.
 ## [Unreleased] (v1.2.0 aday değişiklikleri — VM sürüm kapısı bekleniyor)
 
 ### Added
+- `profil-paylas`: "İSS profil bildirimi" issue formunu kayıtlı İSS adı, AS numarası ve çalışan profille doldurulmuş olarak açan bir bağlantı yazar. IP adresi, DNS, hedefler ve ölçümler bağlantıya girmez. Hiçbir şey otomatik açılmaz veya gönderilmez.
 - `neden -Hedef site.com`: sitenin neden açılmadığını teşhis eder. Sistem DNS'i ve şifreli DNS (DoH) ile birer HTTPS denemesi yapar, sonucu hizmet durumuyla birlikte yorumlar ve olası engeli adlandırır: DNS engeli, DPI (TLS kesintisi), IP engeli (VPN gerekir), araya girme (sertifika) veya alan adı yok. Her durum için sonraki adımı önerir. Yönetici yetkisi gerektirmez ve hiçbir ayarı değiştirmez.
 - Başlat menüsüne üç ek kısayol eklendi: *GoodbyeDPI-TR - 1 saat duraklat* (`duraklat -Dakika 60`), *Devam* ve *Durum*. Kurulum başarısız olursa bu kısayollar kurulum öncesindeki hâline döner; `kaldir` hepsini siler.
 - `gunluk [-Son N]`: bekçi günlüğünün son N satırını gösterir (varsayılan 50, en çok 1000). Yönetici yetkisi gerektirmez. Hizmeti durduran ve ayarı geri alan satırlar vurgulanır. `durum` komutu yalnızca son 5 satırı gösteriyordu.

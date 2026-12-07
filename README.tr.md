@@ -63,6 +63,7 @@ Kurulum sonrası araç `C:\Program Files\GoodbyeDPI-TR` altında kalır, Başlat
 | `.\gdpi-tr.ps1 kaldir -Temizle` | Yönetici | Bu kullanıcının ölçüm geçmişini de sil |
 | `.\gdpi-tr.ps1 geri-al` | Yönetici | Önceki profil/DNS ayarına dön (bekçi veya `bul` değişikliğini geri alır; tekrar çalıştırınca bir öncekine gider) |
 | `.\gdpi-tr.ps1 gunluk [-Son N]` | Kullanıcı | Bekçi günlüğünün son N satırını göster (varsayılan 50); durdurma ve geri almalar vurgulanır |
+| `.\gdpi-tr.ps1 profil-paylas` | Kullanıcı | İSS, AS numarası ve çalışan profille doldurulmuş "İSS profil bildirimi" formunun bağlantısını yazar (hiçbir şey otomatik gönderilmez) |
 | `.\gdpi-tr.ps1 neden -Hedef ornek.com` | Kullanıcı | Site neden açılmıyor: sistem DNS'i ile şifreli DNS'i (DoH) karşılaştırır, olası engeli (DNS / DPI / IP, yani VPN gerekir / araya girme) ve sonraki adımı söyler |
 | `.\gdpi-tr.ps1 test [-Json]` | Kullanıcı | Hedef siteleri test et; `-Json` yapılandırılmış sonuç verir |
 

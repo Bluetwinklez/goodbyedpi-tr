@@ -44,6 +44,7 @@ Bu dosya GoodbyeDPI-TR sürüm değişikliklerini özetler.
 - Bekçi görevi DNS denetimini üç kez dener, profil/DNS değişmediyse hizmeti gereksiz yeniden başlatmaz ve başarısız liste güncellemesini 1 saat sonra yeniden dener.
 
 ### Security & Reliability
+- Otomatik liste güncellemesi (bekçi) olağandışı değişikliği reddeder: mevcut alanların yarısından fazlasını silen veya listeyi üç katından fazla büyüten indirme uygulanmaz. `liste-guncelle` ile elle istenirse uyarıyla uygulanır. Liste main dalından imzasız geldiği için hatalı bir birleştirmenin tüm kullanıcılara ertesi gün yayılmasını sınırlar.
 - Bekçi, yanıt vermeyen DNS yerine yenisini uygulayamazsa hizmeti artık eski (ölü) DNS ile çalışır bırakmaz; durdurur ve `dns` nedeniyle kaydeder. Önceden geri alma tüm bilgisayarın ad çözümlemesini 15 dakikada bir yeniden bozabiliyordu.
 - İşlem kilidi (`GoodbyeDPI-TR.lock`) yalnızca SYSTEM ve Administrators izinleriyle oluşturulur; eski kurulumlardaki dosyanın izinleri ilk kullanımda düzeltilir. Standart kullanıcı dosyayı açık tutarak bekçiyi ve yönetici komutlarını engelleyemez.
 - 32 bit PowerShell'de çalışma reddedilir; `GoodbyeDPI-TR.cmd` 32 bit bir programdan açılınca 64 bit PowerShell'i `Sysnative` ile başlatır. Önceden kurulum `Program Files (x86)` altına gidip bekçi tarafından görülmüyordu.

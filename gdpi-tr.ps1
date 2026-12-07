@@ -80,11 +80,17 @@ $Script:HizmetAdi = 'GoodbyeDPI-TR'
 $Script:GorevAdi = 'GoodbyeDPI-TR Bekci'
 $Script:SistemDizini = [Environment]::SystemDirectory
 $Script:ScExe = Join-Path $Script:SistemDizini 'sc.exe'
-$Script:KurulumDizini = Join-Path $env:ProgramFiles 'GoodbyeDPI-TR'
+# ProgramFiles/ProgramData ortam değişkenlerini kullanıcı HKCU\Environment ile değiştirebilir ve
+# bu değer yükseltilmiş süreçte de geçerlidir: kurulum (SYSTEM hizmetinin exe'si) kullanıcının
+# yazabildiği bir klasöre gidebilirdi. Windows'ta yollar bilinen klasör kaydından okunur.
+$Script:WindowsMu = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
+$Script:ProgramFilesDizini = if ($Script:WindowsMu) { [Environment]::GetFolderPath('ProgramFiles') } else { $env:ProgramFiles }
+$Script:ProgramDataDizini = if ($Script:WindowsMu) { [Environment]::GetFolderPath('CommonApplicationData') } else { $env:ProgramData }
+$Script:KurulumDizini = Join-Path $Script:ProgramFilesDizini 'GoodbyeDPI-TR'
 # Veriler Program Files altında: yalnızca yöneticiler yazabilir. ProgramData'da normal
 # kullanıcılar klasör oluşturabildiği için oradaki dosyalara güvenilemez.
 $Script:VeriDizini = Join-Path $Script:KurulumDizini 'veri'
-$Script:EskiVeriDizini = Join-Path $env:ProgramData 'GoodbyeDPI-TR'   # 1.0.0
+$Script:EskiVeriDizini = Join-Path $Script:ProgramDataDizini 'GoodbyeDPI-TR'   # 1.0.0
 $Script:AyarDosyasi = Join-Path $Script:VeriDizini 'ayarlar.json'
 $Script:BekciDosyasi = Join-Path $Script:VeriDizini 'bekci.json'
 $Script:DuraklatmaDosyasi = Join-Path $Script:VeriDizini 'duraklatma.json'
@@ -97,7 +103,7 @@ $Script:KategoriBasligi = '^\s*#\s*\[([A-Za-z0-9-]{1,32})\]\s*$'
 $Script:GunlukDosyasi = Join-Path $Script:VeriDizini 'bekci.log'
 $Script:KaynakDizini = $PSScriptRoot
 $Script:KaldirmaAnahtari = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GoodbyeDPI-TR'
-$Script:Kisayol = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\GoodbyeDPI-TR.lnk'
+$Script:Kisayol = Join-Path $Script:ProgramDataDizini 'Microsoft\Windows\Start Menu\Programs\GoodbyeDPI-TR.lnk'
 # Sık kullanılan işlemler için ek Başlat menüsü kısayolları (ana kısayolun yanında).
 $Script:EkKisayollar = @(
     @{ Ad = 'GoodbyeDPI-TR - 1 saat duraklat'; Arguman = 'duraklat -Dakika 60'; Aciklama = 'Hizmeti 1 saat duraklatır; süre dolunca bekçi açar' }
@@ -248,6 +254,26 @@ function Test-Yonetici {
     return (New-Object Security.Principal.WindowsPrincipal $id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+function Test-YonetimSureci {
+    # Windows dışında (test ortamı) WindowsIdentity yoktur; yönetici değil sayılır.
+    try { return [bool](Test-Yonetici) } catch { return $false }
+}
+
+function Reset-ModulYolu {
+    # Yükseltilmiş PowerShell önce Belgeler\WindowsPowerShell\Modules ve kullanıcının PSModulePath
+    # değişkenindeki klasörlere bakar; oraya konmuş ScheduledTasks veya NetAdapter adlı bir modül
+    # yönetici olarak otomatik yüklenirdi. Yalnızca yöneticilerin yazabildiği klasörler kalır.
+    if (-not $Script:WindowsMu) { return }
+    $yollar = @(Join-Path $PSHOME 'Modules')
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        $yollar += Join-Path $Script:ProgramFilesDizini 'PowerShell\Modules'
+        $yollar += Join-Path $Script:SistemDizini 'WindowsPowerShell\v1.0\Modules'
+    } else {
+        $yollar += Join-Path $Script:ProgramFilesDizini 'WindowsPowerShell\Modules'
+    }
+    $env:PSModulePath = $yollar -join ';'
+}
+
 function Get-Mimari {
     $m = $env:PROCESSOR_ARCHITECTURE
     if ($env:PROCESSOR_ARCHITEW6432) { $m = $env:PROCESSOR_ARCHITEW6432 }
@@ -306,9 +332,20 @@ function Assert-KullaniciYolu([string[]]$Yollar) {
     }
 }
 
-function Get-SurumOnbellekYolu {
+function Get-KullaniciSurumOnbellekYolu {
     if (-not $Script:OlcumDosyasi) { return $null }
     return Join-Path (Split-Path $Script:OlcumDosyasi) 'surum-denetimi.json'
+}
+
+function Get-SurumOnbellekYolu {
+    # Yükseltilmiş süreç kullanıcı klasörüne yazmaz: aynı kullanıcının orta bütünlükteki bir
+    # süreci klasörü denetimle yazım arasında bir bağlantıyla değiştirip yönetici yazımını başka
+    # bir yere çekebilir. Yönetici önbelleği yalnızca yöneticilerin yazabildiği veri klasöründedir.
+    if (Test-YonetimSureci) {
+        if (-not (Test-Path -LiteralPath $Script:VeriDizini -PathType Container)) { return $null }
+        return Join-Path $Script:VeriDizini 'surum-denetimi.json'
+    }
+    return Get-KullaniciSurumOnbellekYolu
 }
 
 function Read-SurumOnbellegi {
@@ -335,7 +372,7 @@ function Save-SurumOnbellegi([string]$Etiket, [bool]$Basarili) {
     $yol = Get-SurumOnbellekYolu
     if (-not $yol) { return }
     try {
-        Assert-KullaniciYolu @($yol)
+        if (-not (Test-YonetimSureci)) { Assert-KullaniciYolu @($yol) }
         New-Item -ItemType Directory -Force -Path (Split-Path $yol) | Out-Null
         $json = [pscustomobject]@{ denetim = (Get-Date).ToString('s'); etiket = $(if ($Etiket) { $Etiket } else { $null }); basarili = $Basarili } |
             ConvertTo-Json
@@ -2586,7 +2623,7 @@ function Invoke-Kaldir {
         Uyari "Eski sürümün veri klasörü korundu: $Script:EskiVeriDizini"
     }
     # Ölçüm geçmişi kullanıcı klasöründedir; yalnızca -Temizle ile ve bu kullanıcı için silinir.
-    $onbellek = Get-SurumOnbellekYolu
+    $onbellek = Get-KullaniciSurumOnbellekYolu
     if ($Temizle -and (Test-KullaniciYoluYonlendirmeli @($onbellek, $Script:OlcumDosyasi, "$Script:OlcumDosyasi.bak"))) {
         Uyari "Ölçüm klasörü bir bağlantı (junction/symlink) içeriyor; güvenlik için silinmedi: $(Split-Path $Script:OlcumDosyasi)"
         $Temizle = $false
@@ -3713,6 +3750,14 @@ function Show-Menu {
 
 function Main {
     try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { $null = $_ }
+    Reset-ModulYolu
+    # -Json dahil her komuttan önce: 32 bit süreçte kilit ve ayarlar yanlış klasörden okunur.
+    if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+        # WOW64 altında Program Files ve System32 yönlendirilir; kurulum 64 bit bekçinin
+        # bakmadığı "Program Files (x86)" klasörüne gider.
+        Hata '32 bit PowerShell desteklenmiyor. GoodbyeDPI-TR.cmd dosyasını kullanın veya 64 bit PowerShell açın.'
+        exit 1
+    }
     $hedefVerildi = [bool]$Hedef
     $Script:Hedefler = $Hedef
     if (-not $Script:Hedefler) { $Script:Hedefler = $Script:VarsayilanHedefler }
@@ -3779,12 +3824,6 @@ function Main {
         }
     }
 
-    if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
-        # WOW64 altında Program Files ve System32 yönlendirilir; kurulum 64 bit bekçinin
-        # bakmadığı "Program Files (x86)" klasörüne gider.
-        Hata '32 bit PowerShell desteklenmiyor. GoodbyeDPI-TR.cmd dosyasını kullanın veya 64 bit PowerShell açın.'
-        exit 1
-    }
     if (($Komut -notin @('test', 'rapor', 'hiz', 'alan-listele', 'kategori-listele', 'gunluk', 'neden', 'profil-paylas') -or ($Komut -eq 'hiz' -and $AB)) -and -not (Test-Yonetici)) {
         Hata 'Bu araç yönetici olarak çalıştırılmalı (GoodbyeDPI-TR.cmd dosyasını kullanın).'
         exit 1

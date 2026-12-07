@@ -50,6 +50,7 @@ Describe 'Bekçinin son değişikliği' {
 }
 
 Describe 'Yeni sürüm denetimi' {
+    BeforeEach { Mock Test-YonetimSureci { $false } }
     It 'yalnızca geçerli ve daha yeni etiketi bildirir, adresi etiketten kurar' {
         Get-SurumEtiketi '{"tag_name":"v1.3.0","html_url":"https://kotu.example/"}' | Should Be 'v1.3.0'
         Get-SurumEtiketi '{"tag_name":"v9.0.0 --insecure"}' | Should BeNullOrEmpty
@@ -98,6 +99,25 @@ Describe 'Yeni sürüm denetimi' {
         } finally {
             $Script:OlcumDosyasi = $eski
             $env:GDPI_TR_GUNCELLEME_DENETIMI = $eskiOrtam
+        }
+    }
+    It 'yönetici olarak kullanıcı klasörüne değil, yalnızca veri klasörüne yazar' {
+        $eski = @($Script:OlcumDosyasi, $Script:VeriDizini)
+        $kok = Join-Path $TestDrive ('yonetici-' + [Guid]::NewGuid().ToString('N'))
+        $Script:OlcumDosyasi = Join-Path $kok 'kullanici\olcumler.json'
+        $Script:VeriDizini = Join-Path $kok 'veri'
+        try {
+            Mock Test-YonetimSureci { $true }
+            Get-SurumOnbellekYolu | Should BeNullOrEmpty
+            Save-SurumOnbellegi 'v1.2.3' $true
+            Test-Path (Split-Path $Script:OlcumDosyasi) | Should Be $false
+            New-Item -ItemType Directory -Path $Script:VeriDizini | Out-Null
+            Save-SurumOnbellegi 'v1.2.3' $true
+            Test-Path (Join-Path $Script:VeriDizini 'surum-denetimi.json') | Should Be $true
+            Test-Path (Split-Path $Script:OlcumDosyasi) | Should Be $false
+            Get-KullaniciSurumOnbellekYolu | Should Be (Join-Path (Split-Path $Script:OlcumDosyasi) 'surum-denetimi.json')
+        } finally {
+            $Script:OlcumDosyasi, $Script:VeriDizini = $eski
         }
     }
     It 'GDPI_TR_GUNCELLEME_DENETIMI=0 iken ağa çıkmaz' {
@@ -2565,6 +2585,7 @@ Describe 'test -Json ve durum kategorileri' {
 
 Describe 'Kullanıcı klasöründe bağlantı koruması' {
     BeforeEach {
+        Mock Test-YonetimSureci { $false }
         $Script:EskiOlcumDosyasi = $Script:OlcumDosyasi
         $kok = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
         $Script:BaglantiHedefi = Join-Path $kok 'baska-yer'
@@ -2754,5 +2775,42 @@ Describe 'kaldir -Temizle' {
         } finally {
             $Script:KurulumDizini, $Script:EskiVeriDizini, $Script:Kisayol, $Script:KaldirmaAnahtari, $Script:OlcumDosyasi = $eski
         }
+    }
+}
+
+Describe 'Yükseltilmiş süreç yolları' {
+    It 'modül arama yolunda yalnızca sistem klasörleri kalır' {
+        $eski = @($env:PSModulePath, $Script:WindowsMu)
+        try {
+            $Script:WindowsMu = $true
+            $env:PSModulePath = 'C:\Users\u\Documents\WindowsPowerShell\Modules;C:\kotu'
+            Reset-ModulYolu
+            $env:PSModulePath | Should Not Match 'Users|kotu'
+            ($env:PSModulePath -split ';')[0] | Should Be (Join-Path $PSHOME 'Modules')
+        } finally {
+            $env:PSModulePath, $Script:WindowsMu = $eski
+        }
+    }
+    It 'Windows dışında modül yoluna dokunmaz' {
+        $eski = @($env:PSModulePath, $Script:WindowsMu)
+        try {
+            $Script:WindowsMu = $false
+            $env:PSModulePath = 'x'
+            Reset-ModulYolu
+            $env:PSModulePath | Should Be 'x'
+        } finally {
+            $env:PSModulePath, $Script:WindowsMu = $eski
+        }
+    }
+    It 'kurulum ve kısayol yolları ortam değişkeninden okunmaz' {
+        $kaynak = Get-Content (Join-Path $PSScriptRoot '..\gdpi-tr.ps1') -Raw
+        $kaynak -match 'Join-Path \$env:Program(Files|Data)' | Should Be $false
+        if ($env:OS -eq 'Windows_NT') {
+            $Script:KurulumDizini | Should Be (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'GoodbyeDPI-TR')
+        }
+    }
+    It '32 bit denetimi -Json dalından önce çalışır' {
+        $kaynak = Get-Content (Join-Path $PSScriptRoot '..\gdpi-tr.ps1') -Raw
+        $kaynak.IndexOf('Is64BitProcess') | Should BeLessThan $kaynak.IndexOf('if ($Json) {')
     }
 }

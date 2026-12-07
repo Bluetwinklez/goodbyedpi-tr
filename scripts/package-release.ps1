@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Builds a reproducible release layout and SHA-256 checksum for GoodbyeDPI-TR.
 .DESCRIPTION

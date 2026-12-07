@@ -1,4 +1,4 @@
-<#
+﻿<#
   GoodbyeDPI-TR — Türkiye için GoodbyeDPI kurulum ve yönetim aracı.
 
   Orijinal GoodbyeDPI-Turkey fork'unun sorunlarını giderir:

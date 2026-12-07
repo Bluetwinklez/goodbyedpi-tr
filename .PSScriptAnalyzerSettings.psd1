@@ -9,8 +9,6 @@
         'PSUseShouldProcessForStateChangingFunctions'
         # Üst düzey param() değişkenleri Main() içinde okunduğunda yanlış pozitif üretir.
         'PSReviewUnusedParameter'
-        # Depo mevcut UTF-8 kodlama biçimini korur.
-        'PSUseBOMForUnicodeEncodedFile'
     )
 }
 

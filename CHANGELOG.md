@@ -6,6 +6,7 @@ Bu dosya GoodbyeDPI-TR sürüm değişikliklerini özetler.
 
 ### Added
 - `geri-al` (menüde 13): profil, DNS veya kapsam her değiştiğinde önceki ayar `veri/ayar-gecmisi.json` içinde tutulur (son 5). `geri-al` bunu mevcut hedef ve listeleri koruyarak, hizmet geri yüklemeli `Update-HizmetKomutu` ile uygular; bekçinin veya `bul`'un değişikliğini geri almayı sağlar.
+- Yeni sürüm denetimi sonucu kullanıcı klasöründe önbelleğe alınır (`surum-denetimi.json`; başarılı denetim 24 saat, başarısız 6 saat). İnternet yokken menü artık her açılışta 5 saniye beklemez; `kaldir -Temizle` bu dosyayı da siler.
 - `test -Json`: hedef ve genel kontrol sitelerinin sonuçlarını yapılandırılmış döndürür.
 - `kaldir -Temizle`: çalıştıran kullanıcının ölçüm geçmişini de siler; parametre olmadan geçmişin korunduğu yazılır.
 - `durum -Json` kapalı kategorileri (`KapaliKategoriler`) gösterir; bekçi ve kategori okuma uyarıları JSON çıktısına karışmaz, `Uyarilar` alanına eklenir.

@@ -53,6 +53,7 @@ Kurulum sonrası araç `C:\Program Files\GoodbyeDPI-TR` altında kalır, Başlat
 | `.\gdpi-tr.ps1 durum` | Yönetici | Hizmet, bekçi (son değişikliğiyle), profil, canlı erişim durumu ve yeni sürüm bildirimi |
 | `.\gdpi-tr.ps1 durum -Json` | Kullanıcı | Yönetici izni ve ağ testi olmadan yapılandırılmış JSON durum |
 | `.\gdpi-tr.ps1 duraklat` | Yönetici | Hizmeti yeniden başlatma sonrası da kalıcı duraklat (`Disabled`) |
+| `.\gdpi-tr.ps1 duraklat -Dakika 60` | Yönetici | Süreli duraklat (5–1440 dakika); süre dolunca bekçi ilk denetiminde (en geç 15 dakika sonra) hizmeti açar |
 | `.\gdpi-tr.ps1 devam` | Yönetici | Duraklatılan hizmeti yeniden etkinleştir |
 | `.\gdpi-tr.ps1 doktor` | Yönetici | Çakışan VPN, antivirüs ve diğer DPI yazılımlarını tara |
 | `.\gdpi-tr.ps1 rapor` | Kullanıcı | Özel bilgi içermeyen çevrimdışı teşhis JSON raporu üret |
@@ -104,7 +105,7 @@ Tüm `hiz` kipleri **`-Json`** çıktısını destekler (yalnızca `-AB` yöneti
    - Ağ bağlantısı yoksa hiçbir şeye dokunmaz.
    - DNS sunucusunu yalnızca **3 ardışık** denemede yanıt alınamazsa değiştirir.
    - Düzenli profil taraması mevcut profil ve DNS ile aynı sonucu verirse hizmeti gereksiz yeniden başlatmaz.
-   - Hizmet duraklatılmışsa (`duraklat` / menü **8**) yeniden başlatma sonrası da `Disabled` kalır ve bekçi denetimleri atlar.
+   - Hizmet duraklatılmışsa (`duraklat` / menü **8**) yeniden başlatma sonrası da `Disabled` kalır ve bekçi denetimleri atlar. Tek istisna süreli duraklatmadır (`duraklat -Dakika N` veya menü **8**'de süre): süre dolunca bekçi hizmeti açar ve değişikliği kaydeder.
    - Liste güncellemeleri günde bir denenir; hata olursa 1 saat sonra yeniden denenir ve başarısızlıkta eski listeler geri yüklenir.
 
 ### Hız Ölçümü Notları

@@ -633,6 +633,97 @@ Describe 'Duraklatma ve devam' {
     }
 }
 
+Describe 'Süreli duraklatma' {
+    BeforeEach {
+        $script:EskiDuraklatmaDosyasi = $Script:DuraklatmaDosyasi
+        $Script:DuraklatmaDosyasi = Join-Path $TestDrive ('duraklatma-' + [Guid]::NewGuid().ToString('N') + '\duraklatma.json')
+    }
+    AfterEach { $Script:DuraklatmaDosyasi = $script:EskiDuraklatmaDosyasi }
+
+    It 'süreli duraklatmada bitiş zamanını kaydeder' {
+        Mock Get-Hizmet { [pscustomobject]@{ Status = 'Running' } }
+        Mock Set-Service { }
+        Mock Stop-Hizmet { }
+        Mock Wait-HizmetDurumu { $true }
+        $once = Get-Date
+        Invoke-Duraklat -Dakika 30
+        $bitis = Read-DuraklatmaBitisi
+        $bitis | Should Not BeNullOrEmpty
+        ($bitis - $once).TotalMinutes | Should BeGreaterThan 28
+        ($bitis - $once).TotalMinutes | Should BeLessThan 32
+    }
+    It 'süresiz duraklatma önceki süreli kaydı siler' {
+        Set-DuraklatmaBitisi (Get-Date).AddMinutes(10)
+        Mock Get-Hizmet { [pscustomobject]@{ Status = 'Running' } }
+        Mock Set-Service { }
+        Mock Stop-Hizmet { }
+        Mock Wait-HizmetDurumu { $true }
+        Invoke-Duraklat
+        Read-DuraklatmaBitisi | Should BeNullOrEmpty
+        [IO.File]::Exists($Script:DuraklatmaDosyasi) | Should Be $false
+    }
+    It 'izin verilen aralık dışındaki süreyi hizmete dokunmadan reddeder' {
+        Mock Get-Hizmet { [pscustomobject]@{ Status = 'Running' } }
+        Mock Set-Service { throw 'Hizmete dokunulmamalı.' }
+        { Invoke-Duraklat -Dakika 3 } | Should Throw '5 ile 1440'
+        { Invoke-Duraklat -Dakika 2000 } | Should Throw '5 ile 1440'
+        Assert-MockCalled Set-Service -Times 0 -Exactly -Scope It
+    }
+    It 'bozuk veya çok uzak bitiş zamanını yok sayar (duraklatma süresiz kalır)' {
+        Save-Json ([pscustomobject]@{ bitis = (Get-Date).AddDays(3).ToString('s') }) $Script:DuraklatmaDosyasi
+        Read-DuraklatmaBitisi | Should BeNullOrEmpty
+        Save-Json ([pscustomobject]@{ bitis = 'bozuk' }) $Script:DuraklatmaDosyasi
+        Read-DuraklatmaBitisi | Should BeNullOrEmpty
+        [IO.File]::WriteAllText($Script:DuraklatmaDosyasi, '{bozuk')
+        Remove-Item -LiteralPath "$Script:DuraklatmaDosyasi.bak" -Force -ErrorAction SilentlyContinue
+        Read-DuraklatmaBitisi | Should BeNullOrEmpty
+    }
+    It 'başarılı devam süreli kaydı siler' {
+        Set-DuraklatmaBitisi (Get-Date).AddMinutes(10)
+        Mock Get-GdpiHizmetBilgisi { [pscustomobject]@{ StartMode = 'Disabled'; State = 'Stopped' } }
+        Mock Set-Service { }
+        Mock Start-Service { }
+        Mock Wait-HizmetDurumu { $true }
+        Invoke-Devam
+        Read-DuraklatmaBitisi | Should BeNullOrEmpty
+    }
+    It 'bekçi süresi dolan duraklatmayı bitirir ve değişikliği kaydeder' {
+        $script:SureliDurum = [pscustomobject]@{ ardisikHata = 0 }
+        Mock Get-Hizmet { [pscustomobject]@{ Status = 'Stopped' } }
+        Mock Get-GdpiHizmetBilgisi { [pscustomobject]@{ StartMode = 'Disabled'; State = 'Stopped' } }
+        Mock Read-DuraklatmaBitisi { (Get-Date).AddMinutes(-1) }
+        Mock Invoke-Devam { }
+        Mock Read-BekciDurumu { $script:SureliDurum }
+        Mock Save-Json { }
+        Mock Yaz { }
+        Mock Test-AgVar { throw 'Ağ denetimi çağrılmamalı.' }
+        $sessiz = $Script:Sessiz
+        try {
+            Invoke-Bekci
+            Assert-MockCalled Invoke-Devam -Times 1 -Exactly -Scope It
+            $script:SureliDurum.sonDegisiklikNotu | Should Match 'Süreli duraklatma bitti'
+        } finally {
+            $Script:Sessiz = $sessiz
+        }
+    }
+    It 'bekçi süresi dolmamış veya süresiz duraklatmaya dokunmaz' {
+        Mock Get-Hizmet { [pscustomobject]@{ Status = 'Stopped' } }
+        Mock Get-GdpiHizmetBilgisi { [pscustomobject]@{ StartMode = 'Disabled'; State = 'Stopped' } }
+        Mock Invoke-Devam { throw 'Devam çağrılmamalı.' }
+        Mock Read-BekciDurumu { throw 'Bekçi durumu okunmamalı.' }
+        $sessiz = $Script:Sessiz
+        try {
+            Mock Read-DuraklatmaBitisi { (Get-Date).AddMinutes(20) }
+            Invoke-Bekci
+            Mock Read-DuraklatmaBitisi { $null }
+            Invoke-Bekci
+            Assert-MockCalled Invoke-Devam -Times 0 -Exactly -Scope It
+        } finally {
+            $Script:Sessiz = $sessiz
+        }
+    }
+}
+
 Describe 'Invoke-Kur' {
     It 'paket hazırlanamazsa mevcut hizmeti kaldırmaz' {
         Mock Get-Hizmet { }

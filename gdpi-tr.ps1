@@ -20,6 +20,7 @@
     .\gdpi-tr.ps1 geri-al         önceki profil/DNS ayarına dön (bekçi veya bul değişikliğini geri alır)
     .\gdpi-tr.ps1 durum           hizmet, bekçi ve erişim durumu
     .\gdpi-tr.ps1 duraklat        hizmeti durdur; yeniden açılışta başlatma
+    .\gdpi-tr.ps1 duraklat -Dakika 60   süreli duraklat; süre dolunca bekçi hizmeti açar
     .\gdpi-tr.ps1 devam           duraklatılan hizmeti tekrar etkinleştir
     .\gdpi-tr.ps1 doktor          çakışan yazılım ve sorun taraması
     .\gdpi-tr.ps1 rapor           özel bilgileri içermeyen yerel teşhis JSON'u üret
@@ -62,7 +63,9 @@ param(
     [string]$Kategori,
     [switch]$IssDahil,
     [switch]$Onizleme,
-    [switch]$Temizle
+    [switch]$Temizle,
+    [ValidateRange(5, 1440)]
+    [int]$Dakika
 )
 
 $ErrorActionPreference = 'Stop'
@@ -82,6 +85,8 @@ $Script:VeriDizini = Join-Path $Script:KurulumDizini 'veri'
 $Script:EskiVeriDizini = Join-Path $env:ProgramData 'GoodbyeDPI-TR'   # 1.0.0
 $Script:AyarDosyasi = Join-Path $Script:VeriDizini 'ayarlar.json'
 $Script:BekciDosyasi = Join-Path $Script:VeriDizini 'bekci.json'
+$Script:DuraklatmaDosyasi = Join-Path $Script:VeriDizini 'duraklatma.json'
+$Script:EnUzunDuraklatma = New-TimeSpan -Minutes 1440
 $Script:KategoriDosyasi = Join-Path $Script:VeriDizini 'kategoriler.json'
 # Uygulanan ayarlar değiştikçe önceki ayar burada tutulur (geri-al için, en yenisi başta).
 $Script:AyarGecmisiDosyasi = Join-Path $Script:VeriDizini 'ayar-gecmisi.json'
@@ -1522,12 +1527,44 @@ function Get-GdpiHizmetBilgisi {
     return Get-CimInstance Win32_Service -Filter "Name='$Script:HizmetAdi'"
 }
 
-function Invoke-Duraklat {
+function Read-DuraklatmaBitisi {
+    # Süreli duraklatmanın bitiş zamanı; yoksa, bozuksa veya izin verilen en uzun süreden
+    # daha uzaktaysa (sistem saati geri alınmış olabilir) $null döner ve duraklatma süresiz kalır.
+    try { $d = Read-Json $Script:DuraklatmaDosyasi } catch { return $null }
+    if (-not $d -or -not ($d.PSObject.Properties.Name -contains 'bitis')) { return $null }
+    $bitis = ConvertTo-BekciZamani $d.bitis
+    if ($null -eq $bitis) { return $null }
+    if ($bitis -gt (Get-Date).Add($Script:EnUzunDuraklatma).AddMinutes(1)) { return $null }
+    return $bitis
+}
+
+function Set-DuraklatmaBitisi($Bitis) {
+    if ($null -eq $Bitis) {
+        foreach ($yol in $Script:DuraklatmaDosyasi, "$Script:DuraklatmaDosyasi.bak") {
+            if ([IO.File]::Exists($yol)) { Remove-Item -LiteralPath $yol -Force }
+        }
+        return
+    }
+    Save-Json ([pscustomobject]@{ bitis = $Bitis.ToString('s') }) $Script:DuraklatmaDosyasi
+}
+
+function Invoke-Duraklat([int]$Dakika = 0) {
     if (-not (Get-Hizmet $Script:HizmetAdi)) { throw 'GoodbyeDPI-TR kurulu değil.' }
+    if ($Dakika -ne 0 -and ($Dakika -lt 5 -or $Dakika -gt $Script:EnUzunDuraklatma.TotalMinutes)) {
+        throw "Duraklatma süresi 5 ile $($Script:EnUzunDuraklatma.TotalMinutes) dakika arasında olmalı."
+    }
+    # Önceki süreli duraklatma, yeni süresiz duraklatmayı kendiliğinden bitirmesin.
+    Set-DuraklatmaBitisi $null
     Set-Service -Name $Script:HizmetAdi -StartupType Disabled
     Stop-Hizmet $Script:HizmetAdi
     if (-not (Wait-HizmetDurumu $Script:HizmetAdi 'Stopped' 2)) {
         throw 'Otomatik başlatma kapatıldı ancak hizmet durdurulamadı. Durumu denetleyin.'
+    }
+    if ($Dakika -gt 0) {
+        $bitis = (Get-Date).AddMinutes($Dakika)
+        Set-DuraklatmaBitisi $bitis
+        Basari "Hizmet $Dakika dakika duraklatıldı. Bekçi $($bitis.ToString('HH:mm')) sonrasındaki ilk denetimde (en geç 15 dakika içinde) yeniden açar."
+        return
     }
     Basari 'Hizmet duraklatıldı. Yeniden açmak için devam komutunu kullanın.'
 }
@@ -1555,6 +1592,7 @@ function Invoke-Devam {
         }
         throw $baslatmaHatasi
     }
+    Set-DuraklatmaBitisi $null
     Basari 'Hizmet çalışıyor.'
 }
 
@@ -2518,6 +2556,7 @@ function Get-DurumOzeti {
         Hizmet = 'Unknown'
         Baslangic = $null
         Duraklatildi = $null
+        DuraklatmaBitisi = $null
         Profil = $null
         Genel = $null
         AyarOkundu = $false
@@ -2533,6 +2572,10 @@ function Get-DurumOzeti {
             $sonuc.Hizmet = [string]$hizmet.State
             $sonuc.Baslangic = [string]$hizmet.StartMode
             $sonuc.Duraklatildi = $hizmet.StartMode -eq 'Disabled'
+            if ($sonuc.Duraklatildi) {
+                $bitis = Read-DuraklatmaBitisi
+                if ($bitis) { $sonuc.DuraklatmaBitisi = $bitis.ToString('s') }
+            }
         } else {
             $sonuc.Hizmet = 'NotInstalled'
             $sonuc.Duraklatildi = $false
@@ -2577,7 +2620,14 @@ function Invoke-Durum {
     $h = Get-Hizmet $Script:HizmetAdi
     $duraklatilmis = $h -and (Get-GdpiHizmetBilgisi).StartMode -eq 'Disabled'
     if ($h) { Yaz "  Hizmet: $($h.Status)" } else { Yaz '  Hizmet: kurulu değil' }
-    if ($duraklatilmis) { Yaz '  Otomatik başlatma: duraklatıldı' }
+    if ($duraklatilmis) {
+        $bitis = Read-DuraklatmaBitisi
+        if ($bitis) {
+            Yaz "  Otomatik başlatma: duraklatıldı ($($bitis.ToString('dd.MM HH:mm')) sonrasında bekçi yeniden açar)"
+        } else {
+            Yaz '  Otomatik başlatma: duraklatıldı'
+        }
+    }
     $g = Get-ScheduledTask -TaskName $Script:GorevAdi -ErrorAction SilentlyContinue
     if ($g) {
         $bilgi = $g | Get-ScheduledTaskInfo
@@ -3081,7 +3131,22 @@ function Invoke-Bekci {
     $hizmet = Get-Hizmet $Script:HizmetAdi
     if (-not $hizmet) { return }
     $hizmetBilgisi = Get-GdpiHizmetBilgisi
-    if ($hizmetBilgisi.StartMode -eq 'Disabled') { return }
+    if ($hizmetBilgisi.StartMode -eq 'Disabled') {
+        # Yalnızca süresi dolmuş süreli duraklatma bitirilir; süresiz duraklatmaya dokunulmaz.
+        $bitis = Read-DuraklatmaBitisi
+        if ($null -eq $bitis -or (Get-Date) -lt $bitis) { return }
+        try {
+            Invoke-Devam
+        } catch {
+            Yaz "Süreli duraklatma bitti ancak hizmet açılamadı: $($_.Exception.Message)"
+            return
+        }
+        $durum = Read-BekciDurumu
+        Set-BekciDegisikligi $durum 'Süreli duraklatma bitti; hizmet yeniden açıldı.'
+        Save-Json $durum $Script:BekciDosyasi
+        Yaz 'Süreli duraklatma bitti; hizmet yeniden açıldı.'
+        return
+    }
     $ayar = Read-Ayarlar
     if (-not $ayar) { return }
     $durum = Read-BekciDurumu
@@ -3323,7 +3388,15 @@ function Show-Menu {
                 '5' { Invoke-KilitliIslem { Invoke-ListeGuncelle } }
                 '6' { Invoke-KilitliIslem { Invoke-Kaldir } }
                 '7' { Invoke-KilitliIslem { Invoke-Kaldir -Eski } }
-                '8' { Invoke-KilitliIslem { Invoke-Duraklat } }
+                '8' {
+                    $sure = Read-Host 'Kaç dakika? (boş: süresiz, 5-1440)'
+                    $dakikaSecimi = 0
+                    if ($sure -and (-not [int]::TryParse($sure, [ref]$dakikaSecimi) -or
+                            $dakikaSecimi -lt 5 -or $dakikaSecimi -gt 1440)) {
+                        throw 'Süre 5 ile 1440 dakika arasında bir sayı olmalı.'
+                    }
+                    Invoke-KilitliIslem { Invoke-Duraklat -Dakika $dakikaSecimi }
+                }
                 '9' { Invoke-KilitliIslem { Invoke-Devam } }
                 '10' { Invoke-Rapor }
                 '11' { Show-HizMenu }
@@ -3426,7 +3499,7 @@ function Main {
             'kaldir' { Invoke-KilitliIslem { Invoke-Kaldir -Eski:$Eski -Temizle:$Temizle } }
             'geri-al' { Invoke-KilitliIslem { Invoke-GeriAl | Out-Null } }
             'durum'  { Invoke-Durum }
-            'duraklat' { Invoke-KilitliIslem { Invoke-Duraklat } }
+            'duraklat' { Invoke-KilitliIslem { Invoke-Duraklat -Dakika $Dakika } }
             'devam' { Invoke-KilitliIslem { Invoke-Devam } }
             'doktor' { Invoke-Doktor }
             'rapor'  { Invoke-Rapor -IssDahil:$IssDahil }

@@ -2729,6 +2729,42 @@ Describe 'neden (engel teşhisi)' {
         $t.Oneri | Should Match 'VPN'
         (Get-EngelTeshisi (Sonuc 28) (Sonuc 28) $true $true).Tur | Should Be 'ip'
     }
+    It 'TCP kurulduktan sonraki zaman aşımını DPI sayar, VPN önermez' {
+        $tls = Get-HttpsSonucu 'site.example' '000' 28 '0.153000'
+        $tls.Durum | Should Be 'tls'
+        (Get-HttpsSonucu 'site.example' '000' 28 '0.000000').Durum | Should Be 'zaman-asimi'
+        (Get-HttpsSonucu 'site.example' '000' 28 'bozuk').Durum | Should Be 'zaman-asimi'
+        $t = Get-EngelTeshisi $tls $tls $true $true
+        $t.Tur | Should Be 'dpi'
+        $t.Oneri | Should Not Match 'VPN'
+    }
+    It 'curl çıktısındaki bağlantı süresini okur' {
+        function Sahte-TlsCurl { $global:LASTEXITCODE = 28; '000|0.081' }
+        Mock Get-Curl { 'Sahte-TlsCurl' }
+        try {
+            (Invoke-HttpsOlcum 'site.example').Durum | Should Be 'tls'
+        } finally {
+            # CI adımı son $LASTEXITCODE ile çıkar; sahte curl'ün 28'i sızmasın.
+            $global:LASTEXITCODE = 0
+        }
+    }
+    It 'liste modunda site listede değilse alan-ekle önerir' {
+        $t = Get-EngelTeshisi (Sonuc 35) (Sonuc 35) $true $true $false
+        $t.Tur | Should Be 'dpi'
+        $t.Oneri | Should Match 'alan-ekle -Hedef site.example'
+        (Get-EngelTeshisi (Sonuc 35) (Sonuc 35) $true $false $false).Oneri | Should Match 'kur'
+    }
+    It 'liste kapsamını alt alan adlarıyla ve genel kapsamla değerlendirir' {
+        $liste = @('discord.com', 'x.example')
+        $ayar = [pscustomobject]@{ genel = $false }
+        Test-ListeKapsami 'cdn.discord.com' $ayar $liste | Should Be $true
+        Test-ListeKapsami 'Discord.com' $ayar $liste | Should Be $true
+        Test-ListeKapsami 'notdiscord.com' $ayar $liste | Should Be $false
+        Test-ListeKapsami 'baska.example' $ayar $liste | Should Be $false
+        Test-ListeKapsami 'baska.example' ([pscustomobject]@{ genel = $true }) $liste | Should Be $true
+        Test-ListeKapsami 'baska.example' $null $liste | Should Be $true
+        Test-ListeKapsami 'baska.example' $ayar $null | Should Be $true
+    }
     It 'sertifika hatasını araya girme, DoH ile de çözülemeyen adı alan-yok sayar' {
         (Get-EngelTeshisi (Sonuc 60) (Sonuc 60) $true $false).Tur | Should Be 'araya-girme'
         (Get-EngelTeshisi (Sonuc 6) (Sonuc 6) $true $false).Tur | Should Be 'alan-yok'
@@ -2962,5 +2998,54 @@ Describe 'yedekle ve geri-yukle' {
         { Read-YedekDosyasi $bozuk } | Should Throw 'geçerli JSON değil'
         { Read-YedekDosyasi (Join-Path $TestDrive 'yok.json') } | Should Throw 'bulunamadı'
         { Read-YedekDosyasi '' } | Should Throw '-Dosya'
+    }
+}
+
+Describe 'Bekçi eski durdurma kaydı' {
+    It 'hizmet bekçi dışında açılmışsa kaydı temizler ve hedefleri yeniden denetler' {
+        $script:EskiKayit = [pscustomobject]@{
+            ardisikHata = 99; sonYenidenBul = (Get-Date).ToString('s'); durduruldu = (Get-Date).AddHours(-1).ToString('s'); durdurmaNedeni = 'internet'
+            sonListe = (Get-Date).ToString('s'); sonListeDeneme = (Get-Date).ToString('s'); sonCokusKurtarma = $null; sonDegisiklik = $null
+        }
+        Mock Get-Hizmet { [pscustomobject]@{ Status = 'Running' } }
+        Mock Get-GdpiHizmetBilgisi { [pscustomobject]@{ StartMode = 'Auto'; State = 'Running' } }
+        Mock Read-Ayarlar { [pscustomobject]@{ dns = $null; hedefler = @('x.example') } }
+        Mock Read-BekciDurumu { $script:EskiKayit }
+        Mock Save-Json { }
+        Mock Yaz { }
+        Mock Test-AgVar { $true }
+        Mock Test-Internet { $true }
+        Mock Test-Hedefler { @{ 'x.example' = $true } }
+        Mock Invoke-Bul { throw 'Profil aranmamalı.' }
+        Mock Update-HizmetKomutu { throw 'Hizmet yeniden başlatılmamalı.' }
+        $sessiz = $Script:Sessiz
+        try {
+            Invoke-Bekci
+        } finally {
+            $Script:Sessiz = $sessiz
+        }
+        $script:EskiKayit.durduruldu | Should BeNullOrEmpty
+        $script:EskiKayit.durdurmaNedeni | Should BeNullOrEmpty
+        $script:EskiKayit.ardisikHata | Should Be 0
+        Assert-MockCalled Test-Hedefler -Times 1 -Exactly -Scope It
+    }
+}
+
+Describe 'alan-sil www. satırları' {
+    It 'www. ile kaydedilmiş satırı aynı alan adıyla siler' {
+        $eski = $Script:KurulumDizini
+        $Script:KurulumDizini = Join-Path $TestDrive ('www-' + [Guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path (Join-Path $Script:KurulumDizini 'listeler') -Force | Out-Null
+        @('# Kullanıcı', 'www.ornek.com', 'kalan.example') | Set-Content (Join-Path $Script:KurulumDizini 'listeler\kullanici.txt') -Encoding UTF8
+        try {
+            Mock Get-Hizmet { $null }
+            Mock Read-Ayarlar { $null }
+            Update-KullaniciListesi -Sil @('www.ornek.com') | Should Be $true
+            $kalan = Get-Content (Join-Path $Script:KurulumDizini 'listeler\kullanici.txt')
+            $kalan -contains 'www.ornek.com' | Should Be $false
+            $kalan -contains 'kalan.example' | Should Be $true
+        } finally {
+            $Script:KurulumDizini = $eski
+        }
     }
 }

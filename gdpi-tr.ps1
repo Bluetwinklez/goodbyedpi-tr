@@ -916,7 +916,7 @@ function Find-DnsSunucusu([string[]]$Hedefler, $Mevcut = $null) {
 
 # --- Bağlantı testi -------------------------------------------------------
 
-function Get-HttpsSonucu([string]$Alan, [string]$HttpKodu, [int]$CikisKodu) {
+function Get-HttpsSonucu([string]$Alan, [string]$HttpKodu, [int]$CikisKodu, [string]$BaglantiSuresi) {
     $http = 0
     if ($HttpKodu -match '^[1-5]\d\d$') { $http = [int]$HttpKodu }
     $erisim = $CikisKodu -eq 0 -and $http -ge 100
@@ -937,7 +937,16 @@ function Get-HttpsSonucu([string]$Alan, [string]$HttpKodu, [int]$CikisKodu) {
         5 { $durum = 'proxy-dns'; $aciklama = 'Proxy sunucusunun adı çözülemedi.' }
         6 { $durum = 'dns'; $aciklama = 'Hedefin DNS adı çözülemedi.' }
         7 { $durum = 'baglanti'; $aciklama = 'Sunucuya bağlantı kurulamadı.' }
-        28 { $durum = 'zaman-asimi'; $aciklama = 'İstek zaman aşımına uğradı.' }
+        28 {
+            # TCP bağlantısı kurulduysa zaman aşımı TLS aşamasındadır: SNI tabanlı DPI çoğunlukla
+            # ClientHello'yu yanıtsız bırakır. Bu, IP engelinden (bağlantı hiç kurulmaz) ayrıdır.
+            $baglanti = ConvertTo-Milisaniye $BaglantiSuresi
+            if ($null -ne $baglanti -and $baglanti -gt 0) {
+                $durum = 'tls'; $aciklama = 'Sunucuya bağlanıldı ama TLS yanıtı gelmedi (paketler sessizce düşürülüyor olabilir).'
+            } else {
+                $durum = 'zaman-asimi'; $aciklama = 'İstek zaman aşımına uğradı.'
+            }
+        }
         35 { $durum = 'tls'; $aciklama = 'TLS bağlantısı kurulamadı.' }
         60 { $durum = 'sertifika'; $aciklama = 'Sunucu sertifikası doğrulanamadı.' }
     }
@@ -968,12 +977,15 @@ function Invoke-HttpsOlcum([string]$Alan, [string]$DohUrl, [int]$Sure = 8) {
     $sunucu = Get-TestSunucusu $Alan
     $curl = Get-Curl
     if (-not $curl) { throw 'Windows curl.exe bulunamadı (Windows 10 1803+ gerekir).' }
-    $arg = @('-s', '-o', 'NUL', '-w', '%{http_code}', '--connect-timeout', '5', '-m', "$Sure", "https://$sunucu/")
+    $arg = @('-s', '-o', 'NUL', '-w', '%{http_code}|%{time_connect}', '--connect-timeout', '5', '-m', "$Sure", "https://$sunucu/")
     if ($DohUrl) { $arg = @('--doh-url', $DohUrl) + $arg }
     # --disable ilk argüman olmalı; kullanıcı curlrc ayarları ölçümü değiştirmesin.
     $arg = @('--disable') + $arg
-    $kod = & $curl @arg 2>$null
-    return Get-HttpsSonucu $Alan ([string]$kod) $LASTEXITCODE
+    $cikti = & $curl @arg 2>$null
+    $cikisKodu = $LASTEXITCODE
+    $parcalar = @(([string]$cikti).Trim() -split '\|')
+    $baglanti = if ($parcalar.Count -ge 2) { $parcalar[1] } else { $null }
+    return Get-HttpsSonucu $Alan $parcalar[0] $cikisKodu $baglanti
 }
 
 function Test-Https([string]$Alan, [string]$DohUrl, [int]$Sure = 8) {
@@ -997,7 +1009,7 @@ function Get-HizOlcumuSonucu([string]$Alan, [string]$Cikti, [int]$CikisKodu) {
     $sonuc = [ordered]@{ DnsMs = $null; TcpMs = $null; TlsMs = $null; SunucuMs = $null; IlkBaytMs = $null
         ToplamMs = $null; VerimBps = $null; Bayt = $null }
     $parcalar = @($Cikti.Trim() -split '\|')
-    $temel = Get-HttpsSonucu $Alan $parcalar[0] $CikisKodu
+    $temel = Get-HttpsSonucu $Alan $parcalar[0] $CikisKodu $(if ($parcalar.Count -ge 3) { $parcalar[2] } else { $null })
     if ($temel.Erisim -and $parcalar.Count -eq 8) {
         $dns = ConvertTo-Milisaniye $parcalar[1]
         $tcp = ConvertTo-Milisaniye $parcalar[2]
@@ -2953,7 +2965,7 @@ function Invoke-ProfilPaylas {
     Yaz "  $url" 'Cyan'
 }
 
-function Get-EngelTeshisi($Sistem, $Doh, [bool]$AgVar, [bool]$HizmetAcik) {
+function Get-EngelTeshisi($Sistem, $Doh, [bool]$AgVar, [bool]$HizmetAcik, [bool]$Kapsamda = $true) {
     # Sistem DNS'i ve DoH ile yapılan iki HTTPS denemesinden engelin türünü çıkarır.
     # Kesin değildir: zaman aşımı DPI'nin paketleri sessizce düşürmesinden de olabilir.
     $tur = 'belirsiz'
@@ -2977,7 +2989,11 @@ function Get-EngelTeshisi($Sistem, $Doh, [bool]$AgVar, [bool]$HizmetAcik) {
             { $_ -in @('tls', 'aktarim', 'yanit') } {
                 $tur = 'dpi'
                 $aciklama = 'Sunucuya bağlanılıyor ama TLS el sıkışması kesiliyor: büyük olasılıkla SNI tabanlı DPI engeli.'
-                $oneri = if ($HizmetAcik) { 'Mevcut profil bu engeli aşamıyor: `bul -Onizleme` ile başka profilleri deneyin.' } else { 'GoodbyeDPI bu engeli aşabilir: `bul` ve `kur` çalıştırın.' }
+                $oneri = if ($HizmetAcik -and -not $Kapsamda) {
+                    "Site hizmetin alan adı listesinde değil, bu yüzden DPI aşılmıyor: ``alan-ekle -Hedef $($Sistem.Alan)`` ile ekleyin."
+                } elseif ($HizmetAcik) {
+                    'Mevcut profil bu engeli aşamıyor: `bul -Onizleme` ile başka profilleri deneyin.'
+                } else { 'GoodbyeDPI bu engeli aşabilir: `bul` ve `kur` çalıştırın.' }
             }
             { $_ -in @('baglanti', 'zaman-asimi') } {
                 $tur = 'ip'
@@ -3002,18 +3018,33 @@ function Get-EngelTeshisi($Sistem, $Doh, [bool]$AgVar, [bool]$HizmetAcik) {
     }
 }
 
+function Test-ListeKapsami([string]$Alan, $Ayar, [string[]]$Liste) {
+    # GoodbyeDPI kara listesi alan adını ve alt alan adlarını kapsar. Genel kapsamda veya liste
+    # okunamadığında site kapsamda sayılır (yanlışlıkla "listede değil" denmesin).
+    if ($null -eq $Ayar -or $Ayar.genel -eq $true -or $null -eq $Liste) { return $true }
+    $a = ([string]$Alan).ToLowerInvariant()
+    foreach ($l in $Liste) {
+        if ($a -eq $l -or $a.EndsWith(".$l")) { return $true }
+    }
+    return $false
+}
+
 function Invoke-Neden([string[]]$Hedefler) {
     Baslik 'Engel teşhisi'
     $bilgi = $null
     try { $bilgi = Get-GdpiHizmetBilgisi } catch { $bilgi = $null }
     $hizmetAcik = $null -ne $bilgi -and $bilgi.State -eq 'Running'
+    $ayar = $null
+    try { $ayar = Read-Ayarlar } catch { $ayar = $null }
+    $listeDosyasi = Join-Path $Script:KurulumDizini 'liste.txt'
+    $liste = if (Test-Path -LiteralPath $listeDosyasi -PathType Leaf) { @(Read-AlanAdlari @($listeDosyasi)) } else { $null }
     $agVar = Test-AgVar
     $doh = if ($agVar) { Find-Doh } else { $null }
     if ($agVar -and -not $doh) { Uyari 'Şifreli DNS (DoH) sunucularına ulaşılamadı; DNS engeli ayırt edilemeyecek.' }
     foreach ($h in @($Hedefler | Select-Object -Unique)) {
         $sistem = Invoke-HttpsOlcum $h
         $dohSonucu = if ($doh -and -not $sistem.Erisim) { Invoke-HttpsOlcum $h $doh } else { $null }
-        $t = Get-EngelTeshisi $sistem $dohSonucu $agVar $hizmetAcik
+        $t = Get-EngelTeshisi $sistem $dohSonucu $agVar $hizmetAcik (Test-ListeKapsami $h $ayar $liste)
         if ($t.Tur -eq 'engel-yok') { Basari "$($t.Alan): $($t.Aciklama)" } else { Uyari "$($t.Alan): $($t.Aciklama)" }
         if ($t.Oneri) { Yaz "      Öneri: $($t.Oneri)" }
     }
@@ -3510,7 +3541,10 @@ function Update-KullaniciListesi {
     $mevcut = if (Test-Path -LiteralPath $hedef -PathType Leaf) { @(Read-AlanAdlari @($hedef)) } else { @() }
     $yeni = New-Object 'System.Collections.Generic.List[string]'
     foreach ($a in $mevcut) {
-        if ($normSil -notcontains $a) { $yeni.Add($a) }
+        # ConvertTo-AlanAdi "www." önekini atar; eski sürümlerden veya elle eklenmiş "www." satırları
+        # da aynı alan adıyla silinebilsin.
+        $karsilik = if ($a.StartsWith('www.')) { $a.Substring(4) } else { $a }
+        if ($normSil -notcontains $a -and $normSil -notcontains $karsilik) { $yeni.Add($a) }
     }
     foreach ($a in $normEkle) {
         if (-not $yeni.Contains($a)) { $yeni.Add($a) }
@@ -3650,6 +3684,9 @@ function Invoke-Bekci {
             return
         }
         $durum = Read-BekciDurumu
+        # Duraklatmadan önce bekçinin koyduğu durdurma kaydı açık hizmette hedef denetimini kapatmasın.
+        foreach ($alan in 'durduruldu', 'durdurmaNedeni') { $durum | Add-Member -NotePropertyName $alan -NotePropertyValue $null -Force }
+        $durum | Add-Member -NotePropertyName 'ardisikHata' -NotePropertyValue 0 -Force
         Set-BekciDegisikligi $durum 'Süreli duraklatma bitti; hizmet yeniden açıldı.'
         Save-Json $durum $Script:BekciDosyasi
         Yaz 'Süreli duraklatma bitti; hizmet yeniden açıldı.'
@@ -3731,6 +3768,11 @@ function Invoke-Bekci {
         Start-Sleep -Seconds 3
         if ($durum.durduruldu) { Yaz 'Hizmet yeniden başlatıldı.' }
         $durum.durduruldu = $null; $durum.durdurmaNedeni = $null
+    } elseif ($durum.durduruldu) {
+        # Hizmet başka yoldan (devam, services.msc) açılmış. Eski kayıt kalırsa 4. adım hedefleri
+        # denetlemez ve ardisikHata=99 yüzünden 6 saatte bir zorla profil aranıp hizmet yeniden başlatılır.
+        Yaz 'Hizmet bekçi dışında yeniden açılmış; eski durdurma kaydı temizlendi.'
+        $durum.durduruldu = $null; $durum.durdurmaNedeni = $null; $durum.ardisikHata = 0
     }
 
     # 3) Hizmet genel interneti bozuyor mu? Tek bir yavaş yanıt hizmeti saatlerce durdurmasın:

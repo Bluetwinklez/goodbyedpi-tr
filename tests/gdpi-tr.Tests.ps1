@@ -2609,6 +2609,52 @@ Describe 'gunluk' {
     }
 }
 
+Describe 'neden (engel teşhisi)' {
+    function Sonuc([int]$Kod, [string]$Http = '000') { Get-HttpsSonucu 'site.example' $Http $Kod }
+
+    It 'site açılıyorsa engel yok der' {
+        (Get-EngelTeshisi (Sonuc 0 '200') $null $true $false).Tur | Should Be 'engel-yok'
+    }
+    It 'genel internet yoksa teşhis yapmaz' {
+        (Get-EngelTeshisi (Sonuc 7) (Sonuc 7) $false $false).Tur | Should Be 'internet-yok'
+    }
+    It 'sistem DNS başarısız, DoH başarılıysa DNS engeli der' {
+        $t = Get-EngelTeshisi (Sonuc 6) (Sonuc 0 '200') $true $false
+        $t.Tur | Should Be 'dns'
+        $t.Oneri | Should Match 'bul'
+    }
+    It 'DoH ile TLS kesiliyorsa DPI engeli, hizmet açıksa başka profil önerir' {
+        (Get-EngelTeshisi (Sonuc 35) (Sonuc 35) $true $false).Tur | Should Be 'dpi'
+        (Get-EngelTeshisi (Sonuc 56) (Sonuc 56) $true $false).Tur | Should Be 'dpi'
+        (Get-EngelTeshisi (Sonuc 35) (Sonuc 35) $true $true).Oneri | Should Match 'Onizleme'
+    }
+    It 'DoH ile TCP kurulamıyorsa IP engeli der ve VPN gerektiğini söyler' {
+        $t = Get-EngelTeshisi (Sonuc 7) (Sonuc 7) $true $true
+        $t.Tur | Should Be 'ip'
+        $t.Oneri | Should Match 'VPN'
+        (Get-EngelTeshisi (Sonuc 28) (Sonuc 28) $true $true).Tur | Should Be 'ip'
+    }
+    It 'sertifika hatasını araya girme, DoH ile de çözülemeyen adı alan-yok sayar' {
+        (Get-EngelTeshisi (Sonuc 60) (Sonuc 60) $true $false).Tur | Should Be 'araya-girme'
+        (Get-EngelTeshisi (Sonuc 6) (Sonuc 6) $true $false).Tur | Should Be 'alan-yok'
+    }
+    It 'DoH yoksa belirsiz kalır' {
+        (Get-EngelTeshisi (Sonuc 35) $null $true $false).Tur | Should Be 'belirsiz'
+    }
+    It 'site açılıyorsa DoH ile ikinci ölçüm yapmaz' {
+        Mock Get-GdpiHizmetBilgisi { [pscustomobject]@{ State = 'Running' } }
+        Mock Test-AgVar { $true }
+        Mock Find-Doh { 'https://doh.example/dns-query' }
+        Mock Invoke-HttpsOlcum { Get-HttpsSonucu $Alan '200' 0 }
+        Mock Baslik { }
+        Mock Yaz { }
+        Mock Basari { }
+        Invoke-Neden @('a.example', 'a.example')
+        Assert-MockCalled Invoke-HttpsOlcum -Times 1 -Exactly -Scope It
+        Assert-MockCalled Basari -Times 1 -Exactly -Scope It
+    }
+}
+
 Describe 'kaldir -Temizle' {
     It 'ölçüm geçmişini yalnızca -Temizle ile siler' {
         $eski = @($Script:KurulumDizini, $Script:EskiVeriDizini, $Script:Kisayol, $Script:KaldirmaAnahtari, $Script:OlcumDosyasi)

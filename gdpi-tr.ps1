@@ -45,7 +45,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('menu', 'bul', 'kur', 'kaldir', 'durum', 'duraklat', 'devam', 'doktor', 'test', 'liste-guncelle', 'bekci', 'rapor', 'hiz', 'alan-ekle', 'alan-sil', 'alan-listele', 'kategori-listele', 'kategori-ac', 'kategori-kapat', 'geri-al', 'gunluk')]
+    [ValidateSet('menu', 'bul', 'kur', 'kaldir', 'durum', 'duraklat', 'devam', 'doktor', 'test', 'liste-guncelle', 'bekci', 'rapor', 'hiz', 'alan-ekle', 'alan-sil', 'alan-listele', 'kategori-listele', 'kategori-ac', 'kategori-kapat', 'geri-al', 'gunluk', 'neden')]
     [string]$Komut = 'menu',
     [switch]$Eski,
     [switch]$Genel,
@@ -2601,6 +2601,73 @@ function Invoke-Test {
     return @($sonuc.Values)
 }
 
+function Get-EngelTeshisi($Sistem, $Doh, [bool]$AgVar, [bool]$HizmetAcik) {
+    # Sistem DNS'i ve DoH ile yapılan iki HTTPS denemesinden engelin türünü çıkarır.
+    # Kesin değildir: zaman aşımı DPI'nin paketleri sessizce düşürmesinden de olabilir.
+    $tur = 'belirsiz'
+    $aciklama = 'Engel türü belirlenemedi.'
+    $oneri = '`rapor` çıktısıyla bir issue açın.'
+    if (-not $AgVar) {
+        $tur = 'internet-yok'; $aciklama = 'Genel internet bağlantısı yok; engel teşhisi yapılamaz.'
+        $oneri = 'Modem ve ağ bağlantınızı denetleyin.'
+    } elseif ($Sistem.Erisim) {
+        $tur = 'engel-yok'
+        $aciklama = if ($HizmetAcik) { 'Site açılıyor (GoodbyeDPI-TR açık).' } else { 'Site açılıyor; hizmet kapalıyken bile engel yok.' }
+        $oneri = ''
+    } elseif ($null -ne $Doh -and $Doh.Erisim) {
+        $tur = 'dns'
+        $aciklama = 'DNS engeli: sistem DNS sunucusu bu adı çözmüyor ya da yanlış adrese yönlendiriyor; şifreli DNS (DoH) ile site açılıyor.'
+        $oneri = if ($HizmetAcik) { 'Hizmet açık olduğu hâlde DNS engeli sürüyor: `bul` ile DNS yönlendirmesini yeniden arayın.' } else { '`bul` ve `kur` ile DNS yönlendirmeli bir profil kurun.' }
+    } elseif ($null -eq $Doh) {
+        $aciklama = 'Site açılmıyor; DoH sunucularına ulaşılamadığı için DNS engeli ayırt edilemedi.'
+    } else {
+        switch ($Doh.Durum) {
+            { $_ -in @('tls', 'aktarim', 'yanit') } {
+                $tur = 'dpi'
+                $aciklama = 'Sunucuya bağlanılıyor ama TLS el sıkışması kesiliyor: büyük olasılıkla SNI tabanlı DPI engeli.'
+                $oneri = if ($HizmetAcik) { 'Mevcut profil bu engeli aşamıyor: `bul -Onizleme` ile başka profilleri deneyin.' } else { 'GoodbyeDPI bu engeli aşabilir: `bul` ve `kur` çalıştırın.' }
+            }
+            { $_ -in @('baglanti', 'zaman-asimi') } {
+                $tur = 'ip'
+                $aciklama = 'Sunucuya TCP bağlantısı bile kurulamıyor: büyük olasılıkla IP engeli ya da site kapalı.'
+                $oneri = 'GoodbyeDPI IP engelini aşamaz; VPN gerekir. Önce sitenin başka bir ağdan açıldığını doğrulayın.'
+            }
+            'sertifika' {
+                $tur = 'araya-girme'
+                $aciklama = 'Sertifika doğrulanamadı: bağlantı başka bir sunucuya (ör. İSS uyarı sayfasına) yönlendiriliyor olabilir.'
+                $oneri = 'Tarayıcıda uyarıyı geçmeyin. `bul` ile DNS yönlendirmeli bir profil deneyin.'
+            }
+            'dns' {
+                $tur = 'alan-yok'
+                $aciklama = 'Ad şifreli DNS ile de çözülemedi: alan adı yanlış yazılmış ya da site kapanmış olabilir.'
+                $oneri = 'Alan adını denetleyin.'
+            }
+        }
+    }
+    return [pscustomobject]@{
+        Alan = $Sistem.Alan; Tur = $tur; Aciklama = $aciklama; Oneri = $oneri
+        SistemDurumu = $Sistem.Durum; DohDurumu = $(if ($null -ne $Doh) { $Doh.Durum } else { $null }); HizmetAcik = $HizmetAcik
+    }
+}
+
+function Invoke-Neden([string[]]$Hedefler) {
+    Baslik 'Engel teşhisi'
+    $bilgi = $null
+    try { $bilgi = Get-GdpiHizmetBilgisi } catch { $bilgi = $null }
+    $hizmetAcik = $null -ne $bilgi -and $bilgi.State -eq 'Running'
+    $agVar = Test-AgVar
+    $doh = if ($agVar) { Find-Doh } else { $null }
+    if ($agVar -and -not $doh) { Uyari 'Şifreli DNS (DoH) sunucularına ulaşılamadı; DNS engeli ayırt edilemeyecek.' }
+    foreach ($h in @($Hedefler | Select-Object -Unique)) {
+        $sistem = Invoke-HttpsOlcum $h
+        $dohSonucu = if ($doh -and -not $sistem.Erisim) { Invoke-HttpsOlcum $h $doh } else { $null }
+        $t = Get-EngelTeshisi $sistem $dohSonucu $agVar $hizmetAcik
+        if ($t.Tur -eq 'engel-yok') { Basari "$($t.Alan): $($t.Aciklama)" } else { Uyari "$($t.Alan): $($t.Aciklama)" }
+        if ($t.Oneri) { Yaz "      Öneri: $($t.Oneri)" }
+    }
+    Yaz '  Not: Teşhis iki ölçüme dayanır ve kesin değildir.' 'DarkGray'
+}
+
 function Write-HttpsSonucu($Olcum) {
     $mesaj = "$($Olcum.Alan): $($Olcum.Aciklama)"
     if (-not $Olcum.Erisim) {
@@ -3652,7 +3719,7 @@ function Main {
         Hata '32 bit PowerShell desteklenmiyor. GoodbyeDPI-TR.cmd dosyasını kullanın veya 64 bit PowerShell açın.'
         exit 1
     }
-    if (($Komut -notin @('test', 'rapor', 'hiz', 'alan-listele', 'kategori-listele', 'gunluk') -or ($Komut -eq 'hiz' -and $AB)) -and -not (Test-Yonetici)) {
+    if (($Komut -notin @('test', 'rapor', 'hiz', 'alan-listele', 'kategori-listele', 'gunluk', 'neden') -or ($Komut -eq 'hiz' -and $AB)) -and -not (Test-Yonetici)) {
         Hata 'Bu araç yönetici olarak çalıştırılmalı (GoodbyeDPI-TR.cmd dosyasını kullanın).'
         exit 1
     }
@@ -3675,6 +3742,10 @@ function Main {
             'devam' { Invoke-KilitliIslem { Invoke-Devam } }
             'doktor' { Invoke-Doktor }
             'gunluk' { Invoke-Gunluk -Son $Son }
+            'neden' {
+                if (-not $hedefVerildi) { throw 'Teşhis edilecek siteyi -Hedef ile belirtin (ör. neden -Hedef ornek.com).' }
+                Invoke-Neden $Script:Hedefler
+            }
             'rapor'  { Invoke-Rapor -IssDahil:$IssDahil }
             'test'   { Invoke-Test -Hedefler $Script:Hedefler | Out-Null }
             'hiz'    {

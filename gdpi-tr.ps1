@@ -45,7 +45,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('menu', 'bul', 'kur', 'kaldir', 'durum', 'duraklat', 'devam', 'doktor', 'test', 'liste-guncelle', 'bekci', 'rapor', 'hiz', 'alan-ekle', 'alan-sil', 'alan-listele', 'kategori-listele', 'kategori-ac', 'kategori-kapat', 'geri-al', 'gunluk')]
+    [ValidateSet('menu', 'bul', 'kur', 'kaldir', 'durum', 'duraklat', 'devam', 'doktor', 'test', 'liste-guncelle', 'bekci', 'rapor', 'hiz', 'alan-ekle', 'alan-sil', 'alan-listele', 'kategori-listele', 'kategori-ac', 'kategori-kapat', 'geri-al', 'gunluk', 'profil-paylas')]
     [string]$Komut = 'menu',
     [switch]$Eski,
     [switch]$Genel,
@@ -2601,6 +2601,38 @@ function Invoke-Test {
     return @($sonuc.Values)
 }
 
+function Get-ProfilPaylasimUrl($Ayar, [datetime]$Tarih = (Get-Date)) {
+    # İSS-profil issue formunu doldurulmuş açan bağlantı. Yalnızca İSS adı, AS numarası ve
+    # profil adı girer; IP adresi, DNS, hedefler ve ölçümler girmez.
+    if (-not $Ayar -or -not $Ayar.profil) { throw 'Kayıtlı profil yok. Önce `bul` ve `kur` çalıştırın.' }
+    $profil = [string]$Ayar.profil
+    if ($profil -notmatch '^[a-z0-9-]{1,40}$') { throw 'Kayıtlı profil adı geçersiz.' }
+    $iss = 'Bilinmiyor'
+    if ($Ayar.iss -is [string] -and $Ayar.iss.Trim()) {
+        $iss = ($Ayar.iss -replace '[\x00-\x1f]', ' ').Trim()
+        if ($iss.Length -gt 80) { $iss = $iss.Substring(0, 80) }
+        if ("$($Ayar.asn)" -match '^\d{1,10}$') { $iss = "$iss (AS$($Ayar.asn))" }
+    }
+    $alanlar = [ordered]@{
+        template = 'iss-profil.yml'
+        title = "[profil] $profil"
+        iss = $iss
+        profil = $profil
+        tarih = $Tarih.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+    }
+    $sorgu = ($alanlar.Keys | ForEach-Object { $_ + '=' + [Uri]::EscapeDataString([string]$alanlar[$_]) }) -join '&'
+    return "$Script:ProjeUrl/issues/new?$sorgu"
+}
+
+function Invoke-ProfilPaylas {
+    Baslik 'Çalışan profili paylaş'
+    $url = Get-ProfilPaylasimUrl (Read-Ayarlar)
+    Yaz '  Aşağıdaki bağlantı GitHub''da doldurulmuş bir "İSS profil bildirimi" formu açar.'
+    Uyari 'Bağlantı İSS adınızı, AS numaranızı ve profil adınızı içerir. Hiçbir şey otomatik gönderilmez.'
+    Yaz ''
+    Yaz "  $url" 'Cyan'
+}
+
 function Write-HttpsSonucu($Olcum) {
     $mesaj = "$($Olcum.Alan): $($Olcum.Aciklama)"
     if (-not $Olcum.Erisim) {
@@ -3652,7 +3684,7 @@ function Main {
         Hata '32 bit PowerShell desteklenmiyor. GoodbyeDPI-TR.cmd dosyasını kullanın veya 64 bit PowerShell açın.'
         exit 1
     }
-    if (($Komut -notin @('test', 'rapor', 'hiz', 'alan-listele', 'kategori-listele', 'gunluk') -or ($Komut -eq 'hiz' -and $AB)) -and -not (Test-Yonetici)) {
+    if (($Komut -notin @('test', 'rapor', 'hiz', 'alan-listele', 'kategori-listele', 'gunluk', 'profil-paylas') -or ($Komut -eq 'hiz' -and $AB)) -and -not (Test-Yonetici)) {
         Hata 'Bu araç yönetici olarak çalıştırılmalı (GoodbyeDPI-TR.cmd dosyasını kullanın).'
         exit 1
     }
@@ -3675,6 +3707,7 @@ function Main {
             'devam' { Invoke-KilitliIslem { Invoke-Devam } }
             'doktor' { Invoke-Doktor }
             'gunluk' { Invoke-Gunluk -Son $Son }
+            'profil-paylas' { Invoke-ProfilPaylas }
             'rapor'  { Invoke-Rapor -IssDahil:$IssDahil }
             'test'   { Invoke-Test -Hedefler $Script:Hedefler | Out-Null }
             'hiz'    {

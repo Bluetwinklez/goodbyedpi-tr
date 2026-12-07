@@ -2609,6 +2609,33 @@ Describe 'gunluk' {
     }
 }
 
+Describe 'profil-paylas' {
+    $tarih = [datetime]'2026-12-07'
+    It 'İSS formunu yalnızca İSS, AS ve profil ile doldurur' {
+        $ayar = [pscustomobject]@{ profil = 'modern-5'; iss = 'Türk Telekom'; asn = 9121; dns = [pscustomobject]@{ V4 = '1.1.1.1' }; hedefler = @('gizli.example') }
+        $url = Get-ProfilPaylasimUrl $ayar $tarih
+        $url | Should Match '^https://github\.com/Bluetwinklez/goodbyedpi-tr/issues/new\?template=iss-profil\.yml&'
+        $url | Should Match '&profil=modern-5&'
+        $url | Should Match '&tarih=2026-12-07$'
+        [Uri]::UnescapeDataString($url) | Should Match ('iss=T' + [char]0x00FC + 'rk Telekom \(AS9121\)')
+        $url | Should Not Match '1\.1\.1\.1'
+        $url | Should Not Match 'gizli'
+    }
+    It 'İSS bilinmiyorsa yine de bağlantı üretir' {
+        $url = Get-ProfilPaylasimUrl ([pscustomobject]@{ profil = 'modern-9' }) $tarih
+        $url | Should Match '&iss=Bilinmiyor&'
+    }
+    It 'profil yoksa veya geçersizse reddeder' {
+        { Get-ProfilPaylasimUrl $null $tarih } | Should Throw 'bul'
+        { Get-ProfilPaylasimUrl ([pscustomobject]@{ profil = 'a&b=c' }) $tarih } | Should Throw 'geçersiz'
+    }
+    It 'İSS adındaki ayırıcıları kodlar, soruya alan eklenemez' {
+        $url = Get-ProfilPaylasimUrl ([pscustomobject]@{ profil = 'modern-5'; iss = 'A&labels=x#y'; asn = 'bad' }) $tarih
+        $url | Should Match 'iss=A%26labels%3Dx%23y&'
+        $url | Should Not Match 'AS'
+    }
+}
+
 Describe 'kaldir -Temizle' {
     It 'ölçüm geçmişini yalnızca -Temizle ile siler' {
         $eski = @($Script:KurulumDizini, $Script:EskiVeriDizini, $Script:Kisayol, $Script:KaldirmaAnahtari, $Script:OlcumDosyasi)

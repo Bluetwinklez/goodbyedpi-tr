@@ -234,16 +234,65 @@ function Get-Curl {
 
 function Get-YeniSurum {
     # Yalnızca bildirir; hiçbir şey indirmez veya kurmaz. Her hata sessizce $null döner.
+    # Sonuç kullanıcı klasöründe önbelleğe alınır: başarılı denetim 24 saat, başarısız 6 saat
+    # geçerlidir. Böylece internet yokken menü her açılışta beklemez.
     if ($env:GDPI_TR_GUNCELLEME_DENETIMI -eq '0') { return $null }
+    $onbellek = Read-SurumOnbellegi
+    if ($onbellek) { return Get-YeniSurumSonucu $onbellek.etiket $Script:Surum }
+    $etiket = $null
+    $basarili = $false
     $curl = Get-Curl
-    if (-not $curl) { return $null }
-    $cikti = & $curl --disable -s --proto '=https' --max-redirs 0 --connect-timeout 3 -m 5 `
-        -A "GoodbyeDPI-TR/$Script:Surum" -H 'Accept: application/vnd.github+json' $Script:SurumApiUrl 2>$null
-    if ($LASTEXITCODE -ne 0 -or -not $cikti) { return $null }
-    return Get-YeniSurumSonucu (($cikti | Out-String)) $Script:Surum
+    if ($curl) {
+        $cikti = & $curl --disable -s --proto '=https' --max-redirs 0 --connect-timeout 3 -m 5 `
+            -A "GoodbyeDPI-TR/$Script:Surum" -H 'Accept: application/vnd.github+json' $Script:SurumApiUrl 2>$null
+        if ($LASTEXITCODE -eq 0 -and $cikti) {
+            $etiket = Get-SurumEtiketi ($cikti | Out-String)
+            $basarili = $null -ne $etiket
+        }
+    }
+    Save-SurumOnbellegi $etiket $basarili
+    return Get-YeniSurumSonucu $etiket $Script:Surum
 }
 
-function Get-YeniSurumSonucu([string]$Json, [string]$Mevcut) {
+function Get-SurumOnbellekYolu {
+    if (-not $Script:OlcumDosyasi) { return $null }
+    return Join-Path (Split-Path $Script:OlcumDosyasi) 'surum-denetimi.json'
+}
+
+function Read-SurumOnbellegi {
+    $yol = Get-SurumOnbellekYolu
+    if (-not $yol -or -not (Test-Path -LiteralPath $yol -PathType Leaf)) { return $null }
+    try {
+        $k = ConvertFrom-JsonNesnesi ([IO.File]::ReadAllText($yol, [Text.Encoding]::UTF8))
+    } catch {
+        Write-Verbose "Sürüm önbelleği okunamadı: $($_.Exception.Message)"
+        return $null
+    }
+    $zaman = ConvertTo-BekciZamani $k.denetim
+    if ($null -eq $zaman) { return $null }
+    $gecerlilik = if ($k.basarili -eq $true) { New-TimeSpan -Hours 24 } else { New-TimeSpan -Hours 6 }
+    $gecen = (Get-Date) - $zaman
+    # Gelecek tarihli veya süresi dolmuş kayıt kullanılmaz.
+    if ($gecen -lt [TimeSpan]::Zero -or $gecen -gt $gecerlilik) { return $null }
+    $etiket = $null
+    if ($k.etiket -is [string] -and $k.etiket -match '^v\d{1,4}\.\d{1,4}\.\d{1,4}$') { $etiket = $k.etiket }
+    return [pscustomobject]@{ etiket = $etiket }
+}
+
+function Save-SurumOnbellegi([string]$Etiket, [bool]$Basarili) {
+    $yol = Get-SurumOnbellekYolu
+    if (-not $yol) { return }
+    try {
+        New-Item -ItemType Directory -Force -Path (Split-Path $yol) | Out-Null
+        $json = [pscustomobject]@{ denetim = (Get-Date).ToString('s'); etiket = $(if ($Etiket) { $Etiket } else { $null }); basarili = $Basarili } |
+            ConvertTo-Json
+        [IO.File]::WriteAllText($yol, $json, [Text.UTF8Encoding]::new($false))
+    } catch {
+        Write-Verbose "Sürüm önbelleği yazılamadı: $($_.Exception.Message)"
+    }
+}
+
+function Get-SurumEtiketi([string]$Json) {
     try {
         $yanit = ConvertFrom-Json -InputObject $Json -ErrorAction Stop
     } catch {
@@ -252,10 +301,15 @@ function Get-YeniSurumSonucu([string]$Json, [string]$Mevcut) {
     }
     # Etiket katı biçimde doğrulanır; adres yanıttan değil etiketten kurulur.
     $etiket = [string]$yanit.tag_name
-    if ($etiket -notmatch '^v(\d{1,4})\.(\d{1,4})\.(\d{1,4})$') { return $null }
+    if ($etiket -notmatch '^v\d{1,4}\.\d{1,4}\.\d{1,4}$') { return $null }
+    return $etiket
+}
+
+function Get-YeniSurumSonucu([string]$Etiket, [string]$Mevcut) {
+    if ($Etiket -notmatch '^v(\d{1,4})\.(\d{1,4})\.(\d{1,4})$') { return $null }
     $yeni = [version]('{0}.{1}.{2}' -f $Matches[1], $Matches[2], $Matches[3])
     if ($yeni -le [version]$Mevcut) { return $null }
-    return [pscustomobject]@{ Surum = $etiket; Adres = "$Script:ProjeUrl/releases/tag/$etiket" }
+    return [pscustomobject]@{ Surum = $Etiket; Adres = "$Script:ProjeUrl/releases/tag/$Etiket" }
 }
 
 function Show-YeniSurum {
@@ -2400,6 +2454,8 @@ function Invoke-Kaldir {
         Uyari "Eski sürümün veri klasörü korundu: $Script:EskiVeriDizini"
     }
     # Ölçüm geçmişi kullanıcı klasöründedir; yalnızca -Temizle ile ve bu kullanıcı için silinir.
+    $onbellek = Get-SurumOnbellekYolu
+    if ($Temizle -and $onbellek -and (Test-Path -LiteralPath $onbellek)) { Remove-Item -LiteralPath $onbellek -Force }
     if ($Script:OlcumDosyasi -and (Test-Path -LiteralPath $Script:OlcumDosyasi)) {
         if ($Temizle) {
             foreach ($y in @($Script:OlcumDosyasi, "$Script:OlcumDosyasi.bak")) {

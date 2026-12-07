@@ -51,13 +51,54 @@ Describe 'Bekçinin son değişikliği' {
 
 Describe 'Yeni sürüm denetimi' {
     It 'yalnızca geçerli ve daha yeni etiketi bildirir, adresi etiketten kurar' {
-        $y = Get-YeniSurumSonucu '{"tag_name":"v1.3.0","html_url":"https://kotu.example/"}' '1.2.0'
+        Get-SurumEtiketi '{"tag_name":"v1.3.0","html_url":"https://kotu.example/"}' | Should Be 'v1.3.0'
+        Get-SurumEtiketi '{"tag_name":"v9.0.0 --insecure"}' | Should BeNullOrEmpty
+        Get-SurumEtiketi 'json-degil' | Should BeNullOrEmpty
+        $y = Get-YeniSurumSonucu 'v1.3.0' '1.2.0'
         $y.Surum | Should Be 'v1.3.0'
         $y.Adres | Should Be 'https://github.com/Bluetwinklez/goodbyedpi-tr/releases/tag/v1.3.0'
-        Get-YeniSurumSonucu '{"tag_name":"v1.2.0"}' '1.2.0' | Should BeNullOrEmpty
-        Get-YeniSurumSonucu '{"tag_name":"v1.1.9"}' '1.2.0' | Should BeNullOrEmpty
-        Get-YeniSurumSonucu '{"tag_name":"v9.0.0 --insecure"}' '1.2.0' | Should BeNullOrEmpty
-        Get-YeniSurumSonucu 'json-degil' '1.2.0' | Should BeNullOrEmpty
+        Get-YeniSurumSonucu 'v1.2.0' '1.2.0' | Should BeNullOrEmpty
+        Get-YeniSurumSonucu 'v1.1.9' '1.2.0' | Should BeNullOrEmpty
+        Get-YeniSurumSonucu $null '1.2.0' | Should BeNullOrEmpty
+    }
+    It 'denetim sonucunu önbelleğe alır; önbellek geçerliyken ağa çıkmaz' {
+        $eski = $Script:OlcumDosyasi
+        $Script:OlcumDosyasi = Join-Path $TestDrive ('onbellek-' + [Guid]::NewGuid().ToString('N') + '\olcumler.json')
+        $eskiOrtam = $env:GDPI_TR_GUNCELLEME_DENETIMI
+        $env:GDPI_TR_GUNCELLEME_DENETIMI = $null
+        try {
+            function Sahte-SurumCurl { $global:LASTEXITCODE = 0; '{"tag_name":"v9.1.0"}' }
+            Mock Get-Curl { 'Sahte-SurumCurl' }
+            (Get-YeniSurum).Surum | Should Be 'v9.1.0'
+            Mock Get-Curl { throw 'Önbellek geçerliyken ağa çıkılmamalı.' }
+            (Get-YeniSurum).Surum | Should Be 'v9.1.0'
+            $yol = Get-SurumOnbellekYolu
+            (Get-Content $yol -Raw | ConvertFrom-Json).basarili | Should Be $true
+            '{"denetim":"2000-01-01T00:00:00","etiket":"v9.1.0","basarili":true}' | Set-Content $yol
+            Read-SurumOnbellegi | Should BeNullOrEmpty
+            '{"denetim":"2999-01-01T00:00:00","etiket":"v9.1.0","basarili":true}' | Set-Content $yol
+            Read-SurumOnbellegi | Should BeNullOrEmpty
+        } finally {
+            $Script:OlcumDosyasi = $eski
+            $env:GDPI_TR_GUNCELLEME_DENETIMI = $eskiOrtam
+        }
+    }
+    It 'başarısız denetimi de kaydeder; çevrimdışıyken her açılışta beklemez' {
+        $eski = $Script:OlcumDosyasi
+        $Script:OlcumDosyasi = Join-Path $TestDrive ('onbellek-' + [Guid]::NewGuid().ToString('N') + '\olcumler.json')
+        $eskiOrtam = $env:GDPI_TR_GUNCELLEME_DENETIMI
+        $env:GDPI_TR_GUNCELLEME_DENETIMI = $null
+        try {
+            function Sahte-BasarisizCurl { $global:LASTEXITCODE = 28; '' }
+            Mock Get-Curl { 'Sahte-BasarisizCurl' }
+            Get-YeniSurum | Should BeNullOrEmpty
+            Mock Get-Curl { throw 'Başarısız denetimden sonra 6 saat ağa çıkılmamalı.' }
+            Get-YeniSurum | Should BeNullOrEmpty
+            (Get-Content (Get-SurumOnbellekYolu) -Raw | ConvertFrom-Json).basarili | Should Be $false
+        } finally {
+            $Script:OlcumDosyasi = $eski
+            $env:GDPI_TR_GUNCELLEME_DENETIMI = $eskiOrtam
+        }
     }
     It 'GDPI_TR_GUNCELLEME_DENETIMI=0 iken ağa çıkmaz' {
         $eski = $env:GDPI_TR_GUNCELLEME_DENETIMI

@@ -125,7 +125,7 @@ GoodbyeDPI-TR has no telemetry and no account. It contacts these hosts:
 |---|---|---|
 | `github.com`, `objects.githubusercontent.com` | `kur`: downloading the pinned GoodbyeDPI archive | Your IP address |
 | `raw.githubusercontent.com` | `liste-guncelle` and the watchdog's daily list update | Your IP address |
-| `api.github.com` | `durum` and the menu: checking for a newer release (disable with `GDPI_TR_GUNCELLEME_DENETIMI=0`) | Your IP address |
+| `api.github.com` | `durum` and the menu: checking for a newer release, at most once a day (disable with `GDPI_TR_GUNCELLEME_DENETIMI=0`) | Your IP address |
 | `ipinfo.io` | `bul`/`kur` (and watchdog re-scans): looking up your ISP's AS number to try its known profile first | Your IP address and ISP |
 | Quad9 `9.9.9.10`, OpenDNS `208.67.222.222`, Yandex `77.88.8.8` | `bul`, `kur`, `hiz -DnsSirala` and the watchdog: measuring DNS candidates | The test domain names |
 | The selected DNS server | Always while the service runs: GoodbyeDPI redirects DNS for listed domains there | Every DNS query for listed domains |

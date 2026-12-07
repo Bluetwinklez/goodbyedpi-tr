@@ -2564,6 +2564,41 @@ Describe 'Kullanıcı klasöründe bağlantı koruması' {
     }
 }
 
+Describe 'gunluk' {
+    BeforeEach {
+        $Script:EskiGunluk = $Script:GunlukDosyasi
+        $Script:GunlukDosyasi = Join-Path $TestDrive ([guid]::NewGuid().ToString('N') + '.log')
+    }
+    AfterEach {
+        $Script:GunlukDosyasi = $Script:EskiGunluk
+    }
+
+    It 'günlük yoksa boş döner ve bunu söyler' {
+        @(Get-GunlukSatirlari 10).Count | Should Be 0
+        Mock Baslik { }
+        Mock Yaz { }
+        Invoke-Gunluk -Son 10
+        Assert-MockCalled Yaz -ParameterFilter { $Metin -like '*henüz yok*' } -Times 1 -Exactly
+    }
+
+    It 'yalnızca son N satırı sırasıyla döndürür' {
+        Set-Content -LiteralPath $Script:GunlukDosyasi -Value @(1..30 | ForEach-Object { "2026-01-01 00:00:00 satir $_" }) -Encoding UTF8
+        $satirlar = @(Get-GunlukSatirlari 3)
+        $satirlar.Count | Should Be 3
+        $satirlar[0] | Should Be '2026-01-01 00:00:00 satir 28'
+        $satirlar[2] | Should Be '2026-01-01 00:00:00 satir 30'
+    }
+
+    It 'hizmeti durduran satırları vurgular' {
+        Set-Content -LiteralPath $Script:GunlukDosyasi -Value @('2026-01-01 00:00:00 Denetim tamam', '2026-01-01 00:15:00 Hizmet interneti bozuyor; durduruldu') -Encoding UTF8
+        Mock Baslik { }
+        Mock Yaz { }
+        Invoke-Gunluk -Son 50
+        Assert-MockCalled Yaz -ParameterFilter { $Metin -like '*durduruldu*' -and $Renk -eq 'Yellow' } -Times 1 -Exactly
+        Assert-MockCalled Yaz -ParameterFilter { $Metin -like '*Denetim tamam*' -and $Renk -eq 'Gray' } -Times 1 -Exactly
+    }
+}
+
 Describe 'kaldir -Temizle' {
     It 'ölçüm geçmişini yalnızca -Temizle ile siler' {
         $eski = @($Script:KurulumDizini, $Script:EskiVeriDizini, $Script:Kisayol, $Script:KaldirmaAnahtari, $Script:OlcumDosyasi)

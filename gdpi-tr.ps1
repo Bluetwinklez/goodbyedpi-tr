@@ -259,6 +259,25 @@ function Get-YeniSurum {
     return Get-YeniSurumSonucu $etiket $Script:Surum
 }
 
+function Test-KullaniciYoluYonlendirmeli([string[]]$Yollar) {
+    # Kullanıcı klasörü yönetici yetkisiyle yazılırken bağlantı (junction/symlink) izlenmesin:
+    # aynı kullanıcı GoodbyeDPI-TR klasörünü başka bir yere yönlendirip yükseltilmiş yazımı oraya çekebilir.
+    # FileSystemInfo.Attributes bağlantının kendisine bakar; kırık bağlantı da yakalanır.
+    if (-not $Script:OlcumDosyasi) { return $false }
+    foreach ($y in @((Split-Path $Script:OlcumDosyasi)) + @($Yollar)) {
+        if (-not $y) { continue }
+        $oz = ([IO.FileInfo]$y).Attributes
+        if ([int]$oz -ne -1 -and ($oz -band [IO.FileAttributes]::ReparsePoint)) { return $true }
+    }
+    return $false
+}
+
+function Assert-KullaniciYolu([string[]]$Yollar) {
+    if (Test-KullaniciYoluYonlendirmeli $Yollar) {
+        throw "Kullanıcı veri klasörü bir bağlantı (junction/symlink) içeriyor; güvenlik için yazılmadı: $(Split-Path $Script:OlcumDosyasi)"
+    }
+}
+
 function Get-SurumOnbellekYolu {
     if (-not $Script:OlcumDosyasi) { return $null }
     return Join-Path (Split-Path $Script:OlcumDosyasi) 'surum-denetimi.json'
@@ -288,6 +307,7 @@ function Save-SurumOnbellegi([string]$Etiket, [bool]$Basarili) {
     $yol = Get-SurumOnbellekYolu
     if (-not $yol) { return }
     try {
+        Assert-KullaniciYolu @($yol)
         New-Item -ItemType Directory -Force -Path (Split-Path $yol) | Out-Null
         $json = [pscustomobject]@{ denetim = (Get-Date).ToString('s'); etiket = $(if ($Etiket) { $Etiket } else { $null }); basarili = $Basarili } |
             ConvertTo-Json
@@ -1367,6 +1387,7 @@ function Add-OlcumKaydi($Kayit) {
     if ($yeni.Count -gt $Script:OlcumEnFazlaKayit) {
         $yeni = @($yeni[($yeni.Count - $Script:OlcumEnFazlaKayit)..($yeni.Count - 1)])
     }
+    Assert-KullaniciYolu @($Script:OlcumDosyasi, "$Script:OlcumDosyasi.bak")
     Save-Json ([pscustomobject]@{ SemaSurumu = $Script:OlcumSemaSurumu; Kayitlar = $yeni }) $Script:OlcumDosyasi
 }
 
@@ -2510,6 +2531,10 @@ function Invoke-Kaldir {
     }
     # Ölçüm geçmişi kullanıcı klasöründedir; yalnızca -Temizle ile ve bu kullanıcı için silinir.
     $onbellek = Get-SurumOnbellekYolu
+    if ($Temizle -and (Test-KullaniciYoluYonlendirmeli @($onbellek, $Script:OlcumDosyasi, "$Script:OlcumDosyasi.bak"))) {
+        Uyari "Ölçüm klasörü bir bağlantı (junction/symlink) içeriyor; güvenlik için silinmedi: $(Split-Path $Script:OlcumDosyasi)"
+        $Temizle = $false
+    }
     if ($Temizle -and $onbellek -and (Test-Path -LiteralPath $onbellek)) { Remove-Item -LiteralPath $onbellek -Force }
     if ($Script:OlcumDosyasi -and (Test-Path -LiteralPath $Script:OlcumDosyasi)) {
         if ($Temizle) {

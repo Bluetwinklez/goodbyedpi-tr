@@ -93,6 +93,13 @@ Yönetici PowerShell oturumunda:
    - [ ] Açılış sonrası `.\gdpi-tr.ps1 durum -Json` çıktısında `Duraklatildi: true`, `Hizmet: Stopped`.
    - [ ] Bekçi görevini elle tetikle (`Start-ScheduledTask -TaskName 'GoodbyeDPI-TR Bekci'`) → hizmet **başlamamalı**.
    - [ ] `.\gdpi-tr.ps1 devam` → hizmet tekrar `Running` ve `Auto`.
+   - Süreli duraklatma:
+     ```powershell
+     .\gdpi-tr.ps1 duraklat -Dakika 5
+     ```
+   - [ ] `durum` çıktısında bitiş saati görünüyor; `durum -Json` içinde `DuraklatmaBitisi` dolu.
+   - [ ] 5 dakika dolmadan bekçiyi elle tetikle → hizmet **başlamamalı**.
+   - [ ] Süre dolduktan sonra bekçiyi tetikle → hizmet `Running` ve `Auto`; `bekci.log` ve `durum` çıktısında "Süreli duraklatma bitti" kaydı var.
 2. Uyku / uyanma veya ağ kesintisi:
    - Ağ bağdaştırıcısını 30 sn devre dışı bırak (veya VM'i uyut/uyandır), bu sırada bekçiyi tetikle, sonra ağı geri aç.
    - [ ] `bekci.log` içinde ağ yokken hizmetin gereksiz yere durdurulmadığı / DNS'in değiştirilmediği görülüyor.

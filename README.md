@@ -41,6 +41,7 @@ Command names remain Turkish. Most read-only commands work without elevation.
 | `.\gdpi-tr.ps1 durum` | Admin | Show service, watchdog (with its last change), profile, live connectivity and available updates |
 | `.\gdpi-tr.ps1 durum -Json` | User | Structured status JSON without elevation or network tests |
 | `.\gdpi-tr.ps1 duraklat` | Admin | Pause the service persistently across reboots (`Disabled`) |
+| `.\gdpi-tr.ps1 duraklat -Dakika 60` | Admin | Timed pause (5–1440 min); the watchdog resumes the service at its first check after the time is up (up to 15 min later) |
 | `.\gdpi-tr.ps1 devam` | Admin | Resume a paused service |
 | `.\gdpi-tr.ps1 doktor` | Admin | Scan for conflicting VPNs, antivirus, or other DPI tools |
 | `.\gdpi-tr.ps1 rapor` | User | Generate an offline, privacy-safe diagnostic JSON report |
@@ -95,7 +96,7 @@ By default, GoodbyeDPI-TR only processes domains in `listeler/turkiye.txt` and `
 ### Watchdog & Recovery
 A `SYSTEM` scheduled task (`GoodbyeDPI-TR Bekci`) monitors the service at startup, every 15 minutes, and on network changes:
 - **No network churn:** Skips changes when no network adapter is up, requires 3 consecutive UDP failures before switching DNS, and leaves the service running if a periodic profile re-check returns the same profile and DNS.
-- **Persistent pause:** When paused (`duraklat` / menu **8**), the service stays `Disabled` across reboots and the watchdog skips all checks.
+- **Persistent pause:** When paused (`duraklat` / menu **8**), the service stays `Disabled` across reboots and the watchdog skips all checks. A timed pause (`duraklat -Dakika N`, or a duration in menu **8**) is the only exception: once the time is up the watchdog resumes the service and records the change.
 - **Transactional updates & `.bak` recovery:** Domain list updates and installs stage files first and roll back if the service fails to restart. JSON state writes keep the last valid object in a sibling `.bak` file.
 
 ### Speed Diagnostics Notes

@@ -2786,7 +2786,26 @@ function Invoke-Doktor {
     foreach ($k in $Script:KontrolSiteleri) { if (Test-Https $k) { Basari "$k açılıyor" } else { Hata "$k açılmıyor" } }
 }
 
-function Update-Liste {
+function Assert-ListeDegisikligi([string]$Eski, [string[]]$Yeni) {
+    # Liste main dalından imzasız indirilir ve bekçi bunu SYSTEM olarak her gün uygular.
+    # Hatalı bir birleştirme listeyi boşaltmasın veya ilgisiz alan adlarıyla şişirmesin:
+    # tek otomatik güncellemede eski alanların yarısından fazlası silinemez, liste üç katından
+    # büyüyemez. Kullanıcı liste-guncelle ile bilerek uygularsa sınır uyarıya dönüşür.
+    $eskiAlanlar = @($Eski -split "`r?`n" | ForEach-Object { ($_ -replace '#.*$', '').Trim().ToLowerInvariant() } |
+        Where-Object { $_ } | Select-Object -Unique)
+    if ($eskiAlanlar.Count -lt 10) { return }
+    $yeniKume = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($a in $Yeni) { [void]$yeniKume.Add($a) }
+    $silinen = @($eskiAlanlar | Where-Object { -not $yeniKume.Contains($_) }).Count
+    if ($silinen * 2 -gt $eskiAlanlar.Count) {
+        throw "İndirilen liste mevcut $($eskiAlanlar.Count) alan adının $silinen tanesini siliyor; olağandışı değişiklik, güncellenmedi."
+    }
+    if ($yeniKume.Count -gt 3 * $eskiAlanlar.Count) {
+        throw "İndirilen liste $($eskiAlanlar.Count) alan adından $($yeniKume.Count) alan adına çıkıyor; olağandışı değişiklik, güncellenmedi."
+    }
+}
+
+function Update-Liste([switch]$Elle) {
     # Önce kaynağı ve birleşik listeyi ayrı dosyalarda doğrula. Bir hata varsa etkin
     # listeye dokunma; hizmet başlangıcı başarısızsa eski dosyaları geri yükle.
     $hedef = Join-Path $Script:KurulumDizini 'listeler\turkiye.txt'
@@ -2806,6 +2825,12 @@ function Update-Liste {
     $eski = ''
     if (Test-Path -LiteralPath $hedef) { $eski = (Get-Content -LiteralPath $hedef -Raw -Encoding UTF8) -replace "`r", '' }
     if ($eski.Trim() -eq ($icerik -replace "`r", '').Trim()) { return $false }
+    try {
+        Assert-ListeDegisikligi $eski $alanlar
+    } catch {
+        if (-not $Elle) { throw }
+        Uyari "$($_.Exception.Message -replace '; güncellenmedi\.$', '') Elle istendiği için uygulanıyor."
+    }
 
     $ayar = Read-Ayarlar
     $ekler = @(); if ($ayar) { $ekler = @($ayar.hedefler) }
@@ -2900,7 +2925,7 @@ function Update-Liste {
 
 function Invoke-ListeGuncelle {
     Baslik 'Liste güncelleme'
-    if (Update-Liste) { Basari 'Liste güncellendi. Hizmet çalışıyorsa yeniden başlatıldı.' } else { Basari 'Liste zaten güncel.' }
+    if (Update-Liste -Elle) { Basari 'Liste güncellendi. Hizmet çalışıyorsa yeniden başlatıldı.' } else { Basari 'Liste zaten güncel.' }
 }
 
 function Get-KullaniciListeYolu {

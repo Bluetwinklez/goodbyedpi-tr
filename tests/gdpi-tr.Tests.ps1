@@ -808,6 +808,37 @@ Describe 'Güvenlik sertleştirmeleri' {
     }
 }
 
+Describe 'Assert-ListeDegisikligi' {
+    BeforeAll {
+        $script:EskiListe = (1..40 | ForEach-Object { "alan$_.example" }) -join "`n"
+    }
+    It 'olağan değişikliğe izin verir' {
+        $yeni = @(1..38 | ForEach-Object { "alan$_.example" }) + @('yeni1.example', 'yeni2.example')
+        { Assert-ListeDegisikligi $script:EskiListe $yeni } | Should Not Throw
+    }
+    It 'alanların yarısından fazlasını silen güncellemeyi reddeder' {
+        $yeni = @(1..15 | ForEach-Object { "alan$_.example" })
+        { Assert-ListeDegisikligi $script:EskiListe $yeni } | Should Throw 'olağandışı'
+    }
+    It 'listeyi üç katından fazla büyüten güncellemeyi reddeder' {
+        $yeni = @(1..121 | ForEach-Object { "alan$_.example" })
+        { Assert-ListeDegisikligi $script:EskiListe $yeni } | Should Throw 'olağandışı'
+    }
+    It 'küçük veya boş eski listede sınır uygulamaz (ilk kurulum)' {
+        { Assert-ListeDegisikligi '' @('a.example', 'b.example', 'c.example') } | Should Not Throw
+        { Assert-ListeDegisikligi "x.example`ny.example" @(1..100 | ForEach-Object { "z$_.example" }) } | Should Not Throw
+    }
+    It 'depodaki mevcut liste (16 alan) korumanın kapsamına girer' {
+        $eski = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\listeler\turkiye.txt') -Raw -Encoding UTF8
+        { Assert-ListeDegisikligi $eski @('tek.example') } | Should Throw 'olağandışı'
+    }
+    It 'yorum ve kategori başlıklarını alan adı saymaz' {
+        $eski = "# [sohbet]`n" + $script:EskiListe + "`n# yorum"
+        $yeni = @(1..40 | ForEach-Object { "alan$_.example" })
+        { Assert-ListeDegisikligi $eski $yeni } | Should Not Throw
+    }
+}
+
 Describe 'Invoke-Kur' {
     It 'paket hazırlanamazsa mevcut hizmeti kaldırmaz' {
         Mock Get-Hizmet { }

@@ -18,6 +18,8 @@
     .\gdpi-tr.ps1 kaldir [-Eski]  tamamen kaldır (-Eski: eski GoodbyeDPI hizmetini de)
     .\gdpi-tr.ps1 kaldir -Temizle kaldır ve bu kullanıcının ölçüm geçmişini de sil
     .\gdpi-tr.ps1 geri-al         önceki profil/DNS ayarına dön (bekçi veya bul değişikliğini geri alır)
+    .\gdpi-tr.ps1 yedekle         ayarları ve özel listeyi bir dosyaya yedekle (-Dosya ile yol verilebilir)
+    .\gdpi-tr.ps1 geri-yukle -Dosya yedek.json   yedeği doğrulayıp uygula (-Onizleme: yalnızca göster)
     .\gdpi-tr.ps1 durum           hizmet, bekçi ve erişim durumu
     .\gdpi-tr.ps1 duraklat        hizmeti durdur; yeniden açılışta başlatma
     .\gdpi-tr.ps1 duraklat -Dakika 60   süreli duraklat; süre dolunca bekçi hizmeti açar
@@ -45,7 +47,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('menu', 'bul', 'kur', 'kaldir', 'durum', 'duraklat', 'devam', 'doktor', 'test', 'liste-guncelle', 'bekci', 'rapor', 'hiz', 'alan-ekle', 'alan-sil', 'alan-listele', 'kategori-listele', 'kategori-ac', 'kategori-kapat', 'geri-al', 'gunluk', 'neden', 'profil-paylas')]
+    [ValidateSet('menu', 'bul', 'kur', 'kaldir', 'durum', 'duraklat', 'devam', 'doktor', 'test', 'liste-guncelle', 'bekci', 'rapor', 'hiz', 'alan-ekle', 'alan-sil', 'alan-listele', 'kategori-listele', 'kategori-ac', 'kategori-kapat', 'geri-al', 'gunluk', 'neden', 'profil-paylas', 'yedekle', 'geri-yukle')]
     [string]$Komut = 'menu',
     [switch]$Eski,
     [switch]$Genel,
@@ -67,7 +69,8 @@ param(
     [ValidateRange(5, 1440)]
     [int]$Dakika,
     [ValidateRange(1, 1000)]
-    [int]$Son = 50
+    [int]$Son = 50,
+    [string]$Dosya
 )
 
 $ErrorActionPreference = 'Stop'
@@ -93,6 +96,13 @@ $Script:KategoriDosyasi = Join-Path $Script:VeriDizini 'kategoriler.json'
 # Uygulanan ayarlar değiştikçe önceki ayar burada tutulur (geri-al için, en yenisi başta).
 $Script:AyarGecmisiDosyasi = Join-Path $Script:VeriDizini 'ayar-gecmisi.json'
 $Script:AyarGecmisiSiniri = 5
+# yedekle/geri-yukle dosya biçimi. Yedek kullanıcının seçtiği bir dosyadır; geri yüklenirken
+# her değer sabit tablolara ve sınırlara göre yeniden doğrulanır.
+$Script:YedekBicimi = 'goodbyedpi-tr-yedek'
+$Script:YedekBoyutSiniri = 1MB
+$Script:YedekHedefSiniri = 20
+$Script:YedekAlanSiniri = 5000
+$Script:YedekKategoriSiniri = 64
 $Script:KategoriBasligi = '^\s*#\s*\[([A-Za-z0-9-]{1,32})\]\s*$'
 $Script:GunlukDosyasi = Join-Path $Script:VeriDizini 'bekci.log'
 $Script:KaynakDizini = $PSScriptRoot
@@ -2215,6 +2225,245 @@ function Invoke-GeriAl {
     return $true
 }
 
+# --- Yedekleme ------------------------------------------------------------
+
+function Get-YedekVerisi {
+    # Yalnızca kullanıcı tercihleri yedeklenir: profil, DNS seçimi, kapsam, test hedefleri,
+    # özel alan adları ve kapalı kategoriler. İSS, AS numarası ve ölçümler yedeğe girmez.
+    $ayar = Read-Ayarlar
+    if (-not $ayar) { throw 'Kayıtlı ayar yok; önce kurulum yapın.' }
+    $profil = $Script:Profiller | Where-Object {
+        $_.Ad -ceq $ayar.profil -or ($null -eq $ayar.profil -and $_.Arg -ceq $ayar.arg)
+    } | Select-Object -First 1
+    if (-not $profil) { throw 'Kayıtlı profil geçersiz; yedeklenmedi. Önce kur çalıştırın.' }
+    $dns = $null
+    if ($ayar.dns -and $ayar.dns.V4 -is [string]) {
+        $dns = [pscustomobject][ordered]@{ V4 = $ayar.dns.V4; V6Etkin = ($ayar.dns.V6Etkin -eq $true) }
+    }
+    return [pscustomobject][ordered]@{
+        bicim     = $Script:YedekBicimi
+        surum     = 1
+        uygulama  = $Script:Surum
+        tarih     = (Get-Date).ToString('s')
+        ayar      = [pscustomobject][ordered]@{
+            profil   = $profil.Ad
+            dns      = $dns
+            genel    = ($ayar.genel -eq $true)
+            hedefler = [string[]]@(@($ayar.hedefler) | Where-Object { $_ -is [string] -and $_ })
+        }
+        kullanici = [string[]]@((Get-KullaniciAlanlari).Alanlar)
+        kapali    = [string[]]@(Get-KapaliKategoriler)
+    }
+}
+
+function Get-VarsayilanYedekYolu([datetime]$Tarih = (Get-Date)) {
+    $klasor = [Environment]::GetFolderPath('MyDocuments')
+    if (-not $klasor) { $klasor = (Get-Location).ProviderPath }
+    return Join-Path $klasor ('GoodbyeDPI-TR-yedek-{0:yyyyMMdd-HHmmss}.json' -f $Tarih)
+}
+
+function Get-TamYol([string]$Yol) {
+    # [IO.Path]::GetFullPath işlemin klasörünü kullanır; PowerShell konumuna göre çöz.
+    return $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Yol)
+}
+
+function Invoke-Yedekle([string]$Dosya) {
+    Baslik 'Ayar yedeği'
+    $veri = Get-YedekVerisi
+    $yol = if ($Dosya) { Get-TamYol $Dosya } else { Get-VarsayilanYedekYolu }
+    if (Test-Path -LiteralPath $yol) { throw "Dosya zaten var; üzerine yazılmaz: $yol" }
+    $bayt = (New-Object Text.UTF8Encoding($false)).GetBytes(($veri | ConvertTo-Json -Depth 5))
+    # CreateNew: arada oluşturulan bir dosyanın veya bağlantının üzerine yazılmaz.
+    $akis = New-Object IO.FileStream($yol, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try { $akis.Write($bayt, 0, $bayt.Length) } finally { $akis.Dispose() }
+    Basari "Yedek yazıldı: $yol"
+    Yaz "  Profil: $($veri.ayar.profil), özel alan adı: $(@($veri.kullanici).Count), kapalı kategori: $(@($veri.kapali).Count)" 'DarkGray'
+    Yaz "  Geri yüklemek için: .\gdpi-tr.ps1 geri-yukle -Dosya `"$yol`"" 'DarkGray'
+    return $yol
+}
+
+function Select-YedekAlanlari($Degerler, [int]$Sinir, [string]$Ad, [System.Collections.Generic.List[string]]$Uyarilar) {
+    $sonuc = New-Object System.Collections.Generic.List[string]
+    $atlanan = 0
+    foreach ($d in @($Degerler)) {
+        if ($null -eq $d) { continue }
+        $alan = if ($d -is [string]) { $d.Trim().ToLowerInvariant() } else { '' }
+        if (-not (Test-AlanAdi $alan)) { $atlanan++; continue }
+        if (-not $sonuc.Contains($alan)) { $sonuc.Add($alan) }
+    }
+    if ($sonuc.Count -gt $Sinir) { throw "Yedekte çok fazla $Ad var (en çok $Sinir)." }
+    if ($atlanan -gt 0) { $Uyarilar.Add("Geçersiz $atlanan $Ad atlandı.") }
+    return $sonuc.ToArray()
+}
+
+function ConvertTo-GecerliYedek($Yedek) {
+    # Yedek, yönetici olmayan birinin de yazabileceği bir dosyadır ve değerleri SYSTEM olarak
+    # çalışan hizmetin komut satırına girer. Hiçbir değer olduğu gibi alınmaz: profil ve DNS
+    # sabit tablolardan seçilir, alan adları Test-AlanAdi'dan geçer, sayılar sınırlıdır.
+    if (-not $Yedek -or $Yedek.bicim -isnot [string] -or $Yedek.bicim -cne $Script:YedekBicimi) {
+        throw 'Bu dosya bir GoodbyeDPI-TR yedeği değil.'
+    }
+    if (($Yedek.surum -isnot [int] -and $Yedek.surum -isnot [long]) -or $Yedek.surum -ne 1) {
+        throw 'Bu yedek biçimi sürümü desteklenmiyor; GoodbyeDPI-TR''yi güncelleyin.'
+    }
+    $a = $Yedek.ayar
+    if (-not $a -or $a.profil -isnot [string]) { throw 'Yedekte profil yok.' }
+    $profil = $Script:Profiller | Where-Object { $_.Ad -ceq $a.profil } | Select-Object -First 1
+    if (-not $profil) {
+        $ad = if ($a.profil -match '^[a-z0-9-]{1,40}$') { $a.profil } else { '(geçersiz ad)' }
+        throw "Yedekteki profil bu sürümde tanımlı değil: $ad"
+    }
+    if ($null -ne $a.genel -and $a.genel -isnot [bool]) { throw 'Yedekteki kapsam seçeneği geçersiz.' }
+
+    $uyarilar = New-Object System.Collections.Generic.List[string]
+    $dns = $null
+    $dnsKoru = $false
+    if ($null -ne $a.dns) {
+        $v4 = $a.dns.V4
+        $aday = $Script:DnsAdaylari | Where-Object { $v4 -is [string] -and $_.V4 -ceq $v4 } | Select-Object -First 1
+        if ($aday) {
+            $dns = [pscustomobject]@{ Ad = $aday.Ad; V4 = $aday.V4; V6 = $aday.V6; Port = $aday.Port; V6Etkin = ($a.dns.V6Etkin -eq $true) }
+        } else {
+            $dnsKoru = $true
+            $uyarilar.Add('Yedekteki DNS sunucusu bu sürümde tanımlı değil; mevcut DNS ayarı korunacak.')
+        }
+    }
+
+    $kapali = New-Object System.Collections.Generic.List[string]
+    foreach ($k in @($Yedek.kapali)) {
+        if ($k -is [string] -and $k -match '^[a-z0-9-]{1,32}$' -and -not $kapali.Contains($k)) { $kapali.Add($k) }
+    }
+    if ($kapali.Count -gt $Script:YedekKategoriSiniri) { throw "Yedekte çok fazla kapalı kategori var (en çok $Script:YedekKategoriSiniri)." }
+
+    $tarih = 'bilinmiyor'
+    if ($Yedek.tarih -is [datetime]) { $tarih = $Yedek.tarih.ToString('s') }
+    elseif ($Yedek.tarih -is [string] -and $Yedek.tarih -match '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$') { $tarih = $Yedek.tarih }
+    $uygulama = if ($Yedek.uygulama -is [string] -and $Yedek.uygulama -match '^\d{1,3}(\.\d{1,3}){1,3}$') { $Yedek.uygulama } else { 'bilinmiyor' }
+
+    return [pscustomobject]@{
+        Tarih     = $tarih
+        Uygulama  = $uygulama
+        Profil    = $profil.Ad
+        Arg       = $profil.Arg
+        Dns       = $dns
+        DnsKoru   = $dnsKoru
+        Genel     = ($a.genel -eq $true)
+        Hedefler  = @(Select-YedekAlanlari $a.hedefler $Script:YedekHedefSiniri 'test hedefi' $uyarilar)
+        Kullanici = @(Select-YedekAlanlari $Yedek.kullanici $Script:YedekAlanSiniri 'özel alan adı' $uyarilar)
+        Kapali    = $kapali.ToArray()
+        Uyarilar  = $uyarilar.ToArray()
+    }
+}
+
+function Read-YedekDosyasi([string]$Dosya) {
+    if (-not $Dosya) { throw 'Yedek dosyasını -Dosya ile belirtin (ör. geri-yukle -Dosya yedek.json).' }
+    $yol = Get-TamYol $Dosya
+    if (-not (Test-Path -LiteralPath $yol -PathType Leaf)) { throw "Yedek dosyası bulunamadı: $yol" }
+    if ((Get-Item -LiteralPath $yol -Force).Length -gt $Script:YedekBoyutSiniri) { throw "Yedek dosyası çok büyük (en çok 1 MB): $yol" }
+    try {
+        $nesne = ConvertFrom-JsonNesnesi ([IO.File]::ReadAllText($yol, [Text.Encoding]::UTF8))
+    } catch {
+        throw "Yedek dosyası okunamadı veya geçerli JSON değil: $yol"
+    }
+    return ConvertTo-GecerliYedek $nesne
+}
+
+function Invoke-GeriYukle([string]$Dosya, [switch]$Onizleme) {
+    # Önce her şey doğrulanır, sonra listeler (kullanici.txt, kategoriler.json, liste.txt)
+    # Invoke-ListeIslemi ile birlikte, ardından profil/DNS Update-HizmetKomutu ile uygulanır.
+    # İkisi de başarısızlıkta kendi değişikliğini geri alır.
+    Baslik 'Yedekten geri yükleme'
+    $listeDizini = Join-Path $Script:KurulumDizini 'listeler'
+    if (-not (Test-Path -LiteralPath $listeDizini)) { throw 'GoodbyeDPI-TR kurulu değil.' }
+    $mevcut = Read-Ayarlar
+    if (-not $mevcut) { throw 'Kayıtlı ayar yok; önce kurulum yapın.' }
+    $y = Read-YedekDosyasi $Dosya
+    foreach ($u in $y.Uyarilar) { Uyari $u }
+
+    $hedefler = if ($y.Hedefler.Count -gt 0) { [string[]]$y.Hedefler } else { [string[]]@(@($mevcut.hedefler) | Where-Object { $_ -is [string] -and $_ }) }
+    $kategoriler = Get-ListeKategorileri (Get-ListeDosyalari $Script:KurulumDizini)
+    $kapali = New-Object System.Collections.Generic.List[string]
+    foreach ($k in $y.Kapali) {
+        if (-not $kategoriler.Contains($k)) { Uyari "Bu listede olmayan kategori atlandı: $k"; continue }
+        # Set-KategoriDurumu ile aynı kural: kayıtlı test hedefinin kategorisi kapatılmaz.
+        $cakisan = @($hedefler | Where-Object { $h = $_; @($kategoriler[$k] | Where-Object { $h -eq $_ -or $h.EndsWith(".$_") }).Count -gt 0 })
+        if ($cakisan.Count -gt 0) { Uyari "Test hedefi içerdiği için kategori açık bırakıldı: $k"; continue }
+        $kapali.Add($k)
+    }
+
+    $yeni = $mevcut | ConvertTo-Json -Depth 5 | ConvertFrom-Json
+    $degerler = [ordered]@{ profil = $y.Profil; arg = $y.Arg; genel = $y.Genel; hedefler = $hedefler; tarih = (Get-Date).ToString('s') }
+    if (-not $y.DnsKoru) { $degerler.dns = $y.Dns }
+    foreach ($ad in $degerler.Keys) { $yeni | Add-Member -NotePropertyName $ad -NotePropertyValue $degerler[$ad] -Force }
+    Get-HizmetKomutu $yeni | Out-Null
+
+    $mevcutKullanici = @((Get-KullaniciAlanlari).Alanlar | Sort-Object -Unique)
+    $yeniKullanici = @($y.Kullanici | Sort-Object -Unique)
+    $mevcutKapali = @(Get-KapaliKategoriler | Sort-Object -Unique)
+    $yeniKapali = @($kapali | Sort-Object -Unique)
+    $hedefDegisti = (@($mevcut.hedefler) -join ',') -ne ($hedefler -join ',')
+    $listeDegisti = $hedefDegisti -or (($mevcutKullanici -join "`n") -ne ($yeniKullanici -join "`n")) -or
+        (($mevcutKapali -join ',') -ne ($yeniKapali -join ','))
+    $ayarDegisti = -not (Test-AyniAyar $mevcut $yeni)
+
+    $dnsAdi = { param($a) if ($a.dns) { [string]$a.dns.Ad } else { 'yönlendirme yok' } }
+    $kapsam = { param($g) if ($g) { 'tüm HTTPS' } else { 'liste' } }
+    $kapaliAdi = { param($k) if ($k.Count) { $k -join ', ' } else { 'yok' } }
+    Yaz "  Yedek: $($y.Tarih) (sürüm $($y.Uygulama))" 'DarkGray'
+    Yaz "  Profil:   $($mevcut.profil) -> $($yeni.profil)"
+    Yaz "  DNS:      $(& $dnsAdi $mevcut) -> $(& $dnsAdi $yeni)"
+    Yaz "  Kapsam:   $(& $kapsam ($mevcut.genel -eq $true)) -> $(& $kapsam $yeni.genel)"
+    Yaz "  Hedefler: $(@($mevcut.hedefler) -join ', ') -> $($hedefler -join ', ')"
+    Yaz "  Özel alan adı sayısı: $($mevcutKullanici.Count) -> $($yeniKullanici.Count)"
+    Yaz "  Kapalı kategoriler: $(& $kapaliAdi $mevcutKapali) -> $(& $kapaliAdi $yeniKapali)"
+    if (-not $ayarDegisti -and -not $listeDegisti) {
+        Basari 'Yedek mevcut ayarlarla aynı; hiçbir şey değişmedi.'
+        return $false
+    }
+    if ($Onizleme) {
+        Uyari 'Önizleme: hiçbir şey değişmedi. Uygulamak için -Onizleme olmadan çalıştırın.'
+        return $false
+    }
+    if ($ayarDegisti) {
+        # Listeler değiştikten sonra hizmet komutu uygulanamazsa yarım geri yükleme kalmasın.
+        $h = Get-GdpiHizmetBilgisi
+        if (-not $h -or $h.StartMode -eq 'Disabled' -or $h.State -notin 'Running', 'Stopped') {
+            throw 'Hizmet duraklatılmış veya hazır değil; önce devam çalıştırın. Hiçbir şey değişmedi.'
+        }
+    }
+
+    if ($listeDegisti) {
+        $hedef = Join-Path $listeDizini 'kullanici.txt'
+        $birlesik = Join-Path $Script:KurulumDizini 'liste.txt'
+        $kategoriDosyasi = $Script:KategoriDosyasi
+        New-Item -ItemType Directory -Force -Path (Split-Path $kategoriDosyasi) | Out-Null
+        # Betik bloğu çağıranın değişkenlerini ($hedef, $yeniKullanici, $yeniKapali, $hedefler) dinamik kapsamla okur.
+        Invoke-ListeIslemi @($hedef, $kategoriDosyasi, $birlesik) 'Yedekteki listeler uygulanamadı' {
+            param($Dosyalar)
+            $icerik = @('# Kullanıcı özel alan adı listesi (GoodbyeDPI-TR)') + $yeniKullanici
+            [IO.File]::WriteAllText($Dosyalar[0].Gecici, ($icerik -join "`r`n") + "`r`n", [Text.UTF8Encoding]::new($false))
+            $json = [pscustomobject]@{ kapali = [string[]]@($yeniKapali) } | ConvertTo-Json -Depth 3
+            [IO.File]::WriteAllText($Dosyalar[1].Gecici, $json, [Text.UTF8Encoding]::new($false))
+            $kaynaklar = @(Get-ListeDosyalari $Script:KurulumDizini | Where-Object { $_ -ne $hedef })
+            $kaynaklar += $Dosyalar[0].Gecici
+            Write-Liste $kaynaklar $hedefler $Dosyalar[2].Gecici ([string[]]@($yeniKapali)) | Out-Null
+        } | Out-Null
+        Basari 'Özel liste ve kategoriler geri yüklendi.'
+    }
+    if ($ayarDegisti) {
+        try {
+            Update-HizmetKomutu $yeni
+        } catch {
+            if ($listeDegisti) { Uyari 'Listeler geri yüklendi ama profil/DNS uygulanamadı; önceki profil/DNS korunuyor.' }
+            throw
+        }
+        Basari 'Profil/DNS geri yüklendi. Önceki ayara dönmek için: geri-al'
+    } elseif ($hedefDegisti) {
+        Save-Ayarlar $yeni
+    }
+    return $true
+}
+
 function Get-KaldirmaDegerleri {
     $cmd = Join-Path $Script:KurulumDizini 'GoodbyeDPI-TR.cmd'
     return @{
@@ -3785,7 +4034,7 @@ function Main {
         Hata '32 bit PowerShell desteklenmiyor. GoodbyeDPI-TR.cmd dosyasını kullanın veya 64 bit PowerShell açın.'
         exit 1
     }
-    if (($Komut -notin @('test', 'rapor', 'hiz', 'alan-listele', 'kategori-listele', 'gunluk', 'neden', 'profil-paylas') -or ($Komut -eq 'hiz' -and $AB)) -and -not (Test-Yonetici)) {
+    if (($Komut -notin @('test', 'rapor', 'hiz', 'alan-listele', 'kategori-listele', 'gunluk', 'neden', 'profil-paylas', 'yedekle') -or ($Komut -eq 'hiz' -and $AB)) -and -not (Test-Yonetici)) {
         Hata 'Bu araç yönetici olarak çalıştırılmalı (GoodbyeDPI-TR.cmd dosyasını kullanın).'
         exit 1
     }
@@ -3809,6 +4058,8 @@ function Main {
             'doktor' { Invoke-Doktor }
             'gunluk' { Invoke-Gunluk -Son $Son }
             'profil-paylas' { Invoke-ProfilPaylas }
+            'yedekle' { Invoke-Yedekle -Dosya $Dosya | Out-Null }
+            'geri-yukle' { Invoke-KilitliIslem { Invoke-GeriYukle -Dosya $Dosya -Onizleme:$Onizleme | Out-Null } }
             'neden' {
                 if (-not $hedefVerildi) { throw 'Teşhis edilecek siteyi -Hedef ile belirtin (ör. neden -Hedef ornek.com).' }
                 Invoke-Neden $Script:Hedefler

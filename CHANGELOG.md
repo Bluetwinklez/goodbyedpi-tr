@@ -6,6 +6,7 @@ Bu dosya GoodbyeDPI-TR sürüm değişikliklerini özetler.
 
 ### Added
 - Başlat menüsüne üç ek kısayol eklendi: *GoodbyeDPI-TR - 1 saat duraklat* (`duraklat -Dakika 60`), *Devam* ve *Durum*. Kurulum başarısız olursa bu kısayollar kurulum öncesindeki hâline döner; `kaldir` hepsini siler.
+- `gunluk [-Son N]`: bekçi günlüğünün son N satırını gösterir (varsayılan 50, en çok 1000). Yönetici yetkisi gerektirmez. Hizmeti durduran ve ayarı geri alan satırlar vurgulanır. `durum` komutu yalnızca son 5 satırı gösteriyordu.
 - `alan-ekle` / `alan-sil` yapıştırılan adresleri (`https://www.ornek.com/yol?x=1`) ve Türkçe karakterli alan adlarını (punycode) kabul eder.
 - Süreli duraklatma: `duraklat -Dakika N` (5–1440) veya menü **8**'de süre. Bitiş zamanı `veri/duraklatma.json` içinde tutulur; süre dolunca bekçi hizmeti `devam` ile açar ve değişikliği kaydeder. `durum` / `durum -Json` (`DuraklatmaBitisi`) bitişi gösterir. Süresiz `duraklat` ve başarılı `devam` kaydı siler; bozuk veya 24 saatten uzak kayıt yok sayılır ve duraklatma süresiz kalır.
 - `geri-al` (menüde 13): profil, DNS veya kapsam her değiştiğinde önceki ayar `veri/ayar-gecmisi.json` içinde tutulur (son 5). `geri-al` bunu mevcut hedef ve listeleri koruyarak, hizmet geri yüklemeli `Update-HizmetKomutu` ile uygular; bekçinin veya `bul`'un değişikliğini geri almayı sağlar.
@@ -45,6 +46,7 @@ Bu dosya GoodbyeDPI-TR sürüm değişikliklerini özetler.
 - Bekçi görevi DNS denetimini üç kez dener, profil/DNS değişmediyse hizmeti gereksiz yeniden başlatmaz ve başarısız liste güncellemesini 1 saat sonra yeniden dener.
 
 ### Security & Reliability
+- Bekçi, hizmetin interneti bozduğuna karar vermeden önce hizmet açıkken iki ardışık başarısız denetim ister. Önceden tek bir yavaş yanıt hizmeti durdurup saatlerce kapalı bırakabiliyordu.
 - `%LOCALAPPDATA%\GoodbyeDPI-TR` klasörü ya da içindeki dosyalar bir bağlantıysa (junction veya symlink) ölçüm geçmişi ve sürüm önbelleği yazılmaz. `kaldir -Temizle` de o klasörde bir şey silmez. Böylece aynı kullanıcı, yönetici yetkisiyle yapılan yazma ve silme işlemlerini başka bir klasöre yönlendiremez.
 - CI: checkout adımları GitHub token'ını `.git/config` içinde bırakmaz (`persist-credentials: false`). `release` işi, etiketlenen commit main dalında değilse yayımlamayı reddeder. İşlere 30 dakikalık zaman aşımı eklendi.
 - Otomatik liste güncellemesi (bekçi) olağandışı değişikliği reddeder: mevcut alanların yarısından fazlasını silen veya listeyi üç katından fazla büyüten indirme uygulanmaz. `liste-guncelle` ile elle istenirse uyarıyla uygulanır. Liste main dalından imzasız geldiği için hatalı bir birleştirmenin tüm kullanıcılara ertesi gün yayılmasını sınırlar.

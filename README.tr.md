@@ -62,6 +62,7 @@ Kurulum sonrası araç `C:\Program Files\GoodbyeDPI-TR` altında kalır, Başlat
 | `.\gdpi-tr.ps1 kaldir -Eski` | Yönetici | Eski `GoodbyeDPI` hizmetini de kaldır |
 | `.\gdpi-tr.ps1 kaldir -Temizle` | Yönetici | Bu kullanıcının ölçüm geçmişini de sil |
 | `.\gdpi-tr.ps1 geri-al` | Yönetici | Önceki profil/DNS ayarına dön (bekçi veya `bul` değişikliğini geri alır; tekrar çalıştırınca bir öncekine gider) |
+| `.\gdpi-tr.ps1 gunluk [-Son N]` | Kullanıcı | Bekçi günlüğünün son N satırını göster (varsayılan 50); durdurma ve geri almalar vurgulanır |
 | `.\gdpi-tr.ps1 test [-Json]` | Kullanıcı | Hedef siteleri test et; `-Json` yapılandırılmış sonuç verir |
 
 ### Hız ve Bağlantı Teşhisi (`hiz`)

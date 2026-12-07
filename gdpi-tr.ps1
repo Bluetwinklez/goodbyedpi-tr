@@ -45,7 +45,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('menu', 'bul', 'kur', 'kaldir', 'durum', 'duraklat', 'devam', 'doktor', 'test', 'liste-guncelle', 'bekci', 'rapor', 'hiz', 'alan-ekle', 'alan-sil', 'alan-listele', 'kategori-listele', 'kategori-ac', 'kategori-kapat', 'geri-al')]
+    [ValidateSet('menu', 'bul', 'kur', 'kaldir', 'durum', 'duraklat', 'devam', 'doktor', 'test', 'liste-guncelle', 'bekci', 'rapor', 'hiz', 'alan-ekle', 'alan-sil', 'alan-listele', 'kategori-listele', 'kategori-ac', 'kategori-kapat', 'geri-al', 'gunluk')]
     [string]$Komut = 'menu',
     [switch]$Eski,
     [switch]$Genel,
@@ -65,7 +65,9 @@ param(
     [switch]$Onizleme,
     [switch]$Temizle,
     [ValidateRange(5, 1440)]
-    [int]$Dakika
+    [int]$Dakika,
+    [ValidateRange(1, 1000)]
+    [int]$Son = 50
 )
 
 $ErrorActionPreference = 'Stop'
@@ -201,6 +203,26 @@ function Yaz([string]$Metin, [string]$Renk = 'Gray') {
 }
 function Basari([string]$Metin) { Yaz "  [+] $Metin" 'Green' }
 function Uyari([string]$Metin) { Yaz "  [!] $Metin" 'Yellow' }
+function Get-GunlukSatirlari([int]$Son = 50) {
+    # Bekçi günlüğünün son satırları; dosya yoksa boş dizi.
+    if (-not (Test-Path -LiteralPath $Script:GunlukDosyasi)) { return @() }
+    return @(Get-Content -LiteralPath $Script:GunlukDosyasi -Tail $Son -Encoding UTF8)
+}
+
+function Invoke-Gunluk([int]$Son = 50) {
+    Baslik "Bekçi günlüğü (son $Son satır)"
+    $satirlar = @(Get-GunlukSatirlari $Son)
+    if ($satirlar.Count -eq 0) {
+        Yaz '  Günlük henüz yok. Bekçi kurulduktan sonra her denetimde buraya yazar.'
+        return
+    }
+    foreach ($satir in $satirlar) {
+        $renk = if ($satir -match 'durdur|başarısız|hata|bozuk|geri alındı') { 'Yellow' } else { 'Gray' }
+        Yaz "  $satir" $renk
+    }
+    Yaz "  Dosya: $Script:GunlukDosyasi" 'DarkGray'
+}
+
 function Hata([string]$Metin) { Yaz "  [x] $Metin" 'Red' }
 function Baslik([string]$Metin) { Yaz ''; Yaz "== $Metin ==" 'Cyan' }
 
@@ -3326,8 +3348,15 @@ function Invoke-Bekci {
         $durum.durduruldu = $null; $durum.durdurmaNedeni = $null
     }
 
-    # 3) Hizmet genel interneti bozuyor mu?
-    if (-not (Test-Internet)) {
+    # 3) Hizmet genel interneti bozuyor mu? Tek bir yavaş yanıt hizmeti saatlerce durdurmasın:
+    #    hizmet açıkken iki ardışık denetim başarısız olmalı, kapalıyken bağlantı gelmeli.
+    $internetVar = Test-Internet
+    if (-not $internetVar) {
+        Start-Sleep -Seconds 3
+        $internetVar = Test-Internet
+        if ($internetVar) { Yaz 'Geçici bağlantı kesintisi; hizmete dokunulmadı.' }
+    }
+    if (-not $internetVar) {
         Stop-Hizmet $Script:HizmetAdi
         Start-Sleep -Seconds 2
         if (-not (Test-Internet)) {
@@ -3657,7 +3686,7 @@ function Main {
         Hata '32 bit PowerShell desteklenmiyor. GoodbyeDPI-TR.cmd dosyasını kullanın veya 64 bit PowerShell açın.'
         exit 1
     }
-    if (($Komut -notin @('test', 'rapor', 'hiz', 'alan-listele', 'kategori-listele') -or ($Komut -eq 'hiz' -and $AB)) -and -not (Test-Yonetici)) {
+    if (($Komut -notin @('test', 'rapor', 'hiz', 'alan-listele', 'kategori-listele', 'gunluk') -or ($Komut -eq 'hiz' -and $AB)) -and -not (Test-Yonetici)) {
         Hata 'Bu araç yönetici olarak çalıştırılmalı (GoodbyeDPI-TR.cmd dosyasını kullanın).'
         exit 1
     }
@@ -3679,6 +3708,7 @@ function Main {
             'duraklat' { Invoke-KilitliIslem { Invoke-Duraklat -Dakika $Dakika } }
             'devam' { Invoke-KilitliIslem { Invoke-Devam } }
             'doktor' { Invoke-Doktor }
+            'gunluk' { Invoke-Gunluk -Son $Son }
             'rapor'  { Invoke-Rapor -IssDahil:$IssDahil }
             'test'   { Invoke-Test -Hedefler $Script:Hedefler | Out-Null }
             'hiz'    {

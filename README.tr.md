@@ -84,7 +84,7 @@ Tüm `hiz` kipleri **`-Json`** çıktısını destekler (yalnızca `-AB` yöneti
 |---|---|---|
 | `.\gdpi-tr.ps1 liste-guncelle` | Yönetici | `turkiye.txt` listesini indir, doğrula ve rollback korumalı uygula |
 | `.\gdpi-tr.ps1 alan-listele [-Json]` | Kullanıcı | `listeler/kullanici.txt` içindeki özel alan adlarını listele |
-| `.\gdpi-tr.ps1 alan-ekle -Hedef ornek.com` | Yönetici | Özel listeye alan adı ekle ve çalışan hizmeti güvenle yenile |
+| `.\gdpi-tr.ps1 alan-ekle -Hedef ornek.com` | Yönetici | Özel listeye alan adı ekle ve çalışan hizmeti güvenle yenile (yapıştırılan adres ve Türkçe karakter kabul edilir: `https://www.örnek.com/yol` punycode alan adına çevrilir) |
 | `.\gdpi-tr.ps1 alan-sil -Hedef ornek.com` | Yönetici | Özel listeden alan adı kaldır ve çalışan hizmeti güvenle yenile |
 | `.\gdpi-tr.ps1 kategori-listele [-Json]` | Kullanıcı | Liste kategorilerini (`sohbet`, `oyun`, `okuma`) ve açık/kapalı durumunu göster |
 | `.\gdpi-tr.ps1 kategori-kapat -Kategori oyun` | Yönetici | Kategoriyi etkin listeden çıkar (kayıtlı test hedefi o kategorideyse reddedilir) |

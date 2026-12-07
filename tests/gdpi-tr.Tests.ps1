@@ -724,6 +724,90 @@ Describe 'Süreli duraklatma' {
     }
 }
 
+Describe 'Güvenlik sertleştirmeleri' {
+    It 'ConvertTo-AlanAdi yapıştırılan adresi alan adına çevirir' {
+        ConvertTo-AlanAdi 'https://www.Discord.com/channels/1?x=2#y' | Should Be 'discord.com'
+        ConvertTo-AlanAdi '  http://kullanici@ornek.com.tr:8443/yol  ' | Should Be 'ornek.com.tr'
+        ConvertTo-AlanAdi 'ornek.com.' | Should Be 'ornek.com'
+        # Test dosyası BOM'suz; Windows PowerShell 5.1 onu Windows-1252 okur. Türkçe harf kod noktasıyla verilir.
+        $c = [string][char]0x00E7
+        ConvertTo-AlanAdi ($c + 'i' + $c + 'ek.com.tr') | Should Be 'xn--iek-1lab.com.tr'
+        Test-AlanAdi (ConvertTo-AlanAdi ('https://' + [char]0x015E + 'EH' + [char]0x0130 + 'R.com/')) | Should Be $true
+        Test-AlanAdi (ConvertTo-AlanAdi 'javascript:alert(1)') | Should Be $false
+    }
+    It 'bekçi yeni DNS uygulanamazsa hizmeti ölü DNS ile çalışır bırakmaz' {
+        $script:DnsDurumu = [pscustomobject]@{
+            ardisikHata = 0; sonYenidenBul = $null; durduruldu = $null; durdurmaNedeni = $null
+            sonListe = (Get-Date).ToString('s'); sonListeDeneme = (Get-Date).ToString('s'); sonCokusKurtarma = $null
+        }
+        Mock Get-Hizmet { [pscustomobject]@{ Status = 'Running' } }
+        Mock Get-GdpiHizmetBilgisi { [pscustomobject]@{ StartMode = 'Auto'; State = 'Running'; ExitCode = 0 } }
+        Mock Read-Ayarlar { [pscustomobject]@{ dns = [pscustomobject]@{ Ad = 'olu' }; hedefler = @('x.example') } }
+        Mock Read-BekciDurumu { $script:DnsDurumu }
+        Mock Test-AgVar { $true }
+        Mock Test-DnsSunucusu { $false }
+        Mock Find-DnsSunucusu { [pscustomobject]@{ Ad = 'yeni' } }
+        Mock Update-HizmetKomutu { throw 'Yeni ayarla bağlantı denetimi başarısız.' }
+        Mock Stop-Hizmet { }
+        Mock Save-Json { }
+        Mock Yaz { }
+        $sessiz = $Script:Sessiz
+        try {
+            Invoke-Bekci
+            Assert-MockCalled Stop-Hizmet -Times 1 -Exactly -Scope It
+            $script:DnsDurumu.durdurmaNedeni | Should Be 'dns'
+            $script:DnsDurumu.durduruldu | Should Not BeNullOrEmpty
+        } finally {
+            $Script:Sessiz = $sessiz
+        }
+    }
+    It 'duraklatma başka yoldan bittiyse eski süreli kaydı siler' {
+        $eski = $Script:DuraklatmaDosyasi
+        $Script:DuraklatmaDosyasi = Join-Path $TestDrive ('eski-' + [Guid]::NewGuid().ToString('N') + '\duraklatma.json')
+        try {
+            Set-DuraklatmaBitisi (Get-Date).AddMinutes(30)
+            Mock Get-Hizmet { [pscustomobject]@{ Status = 'Running' } }
+            Mock Get-GdpiHizmetBilgisi { [pscustomobject]@{ StartMode = 'Auto'; State = 'Running' } }
+            Mock Read-Ayarlar { }
+            $sessiz = $Script:Sessiz
+            try { Invoke-Bekci } finally { $Script:Sessiz = $sessiz }
+            [IO.File]::Exists($Script:DuraklatmaDosyasi) | Should Be $false
+        } finally {
+            $Script:DuraklatmaDosyasi = $eski
+        }
+    }
+    It 'Confirm-Islem yalnızca açık onayla devam eder' {
+        Mock Uyari { }
+        Mock Yaz { }
+        Mock Read-Host { 'e' }
+        Confirm-Islem 'x' | Should Be $true
+        Mock Read-Host { '' }
+        Confirm-Islem 'x' | Should Be $false
+        Mock Read-Host { 'hayır' }
+        Confirm-Islem 'x' | Should Be $false
+    }
+    It 'kilit dosyası izinleri yalnızca SYSTEM ve Administrators içerir' -Skip:($PSVersionTable.PSEdition -ne 'Desktop') {
+        $g = New-KilitGuvenligi
+        $g.AreAccessRulesProtected | Should Be $true
+        $sidler = @($g.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) |
+            ForEach-Object { $_.IdentityReference.Value } | Sort-Object)
+        ($sidler -join ',') | Should Be 'S-1-5-18,S-1-5-32-544'
+    }
+    It 'yeni kilit dosyası korumalı izinlerle oluşturulur' -Skip:($PSVersionTable.PSEdition -ne 'Desktop') {
+        $yol = Join-Path $TestDrive ('kilit-' + [Guid]::NewGuid().ToString('N') + '.lock')
+        $akis = Open-KilitDosyasi $yol
+        try {
+            $acl = [IO.File]::GetAccessControl($yol)
+            $acl.AreAccessRulesProtected | Should Be $true
+            $kullanicilar = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) |
+                Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-545' })
+            $kullanicilar.Count | Should Be 0
+        } finally {
+            $akis.Dispose()
+        }
+    }
+}
+
 Describe 'Invoke-Kur' {
     It 'paket hazırlanamazsa mevcut hizmeti kaldırmaz' {
         Mock Get-Hizmet { }
@@ -2116,7 +2200,7 @@ Describe 'alan-ekle, alan-sil ve alan-listele' {
         try {
             New-Item -ItemType Directory -Path $listeDir -Force | Out-Null
             $Script:KurulumDizini = $kok
-            { Update-KullaniciListesi -Ekle @('https://kotu.example/yol') } | Should Throw 'Geçersiz alan adı'
+            { Update-KullaniciListesi -Ekle @('kotu_alan.example') } | Should Throw 'Geçersiz alan adı'
             (Test-Path -LiteralPath (Join-Path $listeDir 'kullanici.txt')) | Should Be $false
         } finally {
             $Script:KurulumDizini = $eskiKurulum

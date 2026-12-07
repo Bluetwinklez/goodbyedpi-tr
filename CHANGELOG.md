@@ -49,6 +49,10 @@ Bu dosya GoodbyeDPI-TR sürüm değişikliklerini özetler.
 - Bekçi görevi DNS denetimini üç kez dener, profil/DNS değişmediyse hizmeti gereksiz yeniden başlatmaz ve başarısız liste güncellemesini 1 saat sonra yeniden dener.
 
 ### Security & Reliability
+- Kurulum, eski veri ve kısayol yolları `ProgramFiles`/`ProgramData` ortam değişkenlerinden değil Windows'un bilinen klasör kaydından okunur. Kullanıcı bu değişkenleri `HKCU\Environment` ile değiştirebiliyordu ve değer yükseltilmiş süreçte de geçerliydi: `kur` SYSTEM hizmetinin exe'sini kullanıcının yazabildiği bir klasöre kurabilirdi.
+- Yükseltilmiş süreçte modül arama yolu yalnızca sistem klasörlerine indirilir; `Belgeler\WindowsPowerShell\Modules` altına konmuş `ScheduledTasks`/`NetAdapter` adlı bir modül artık yönetici olarak yüklenmez.
+- Yönetici olarak çalışan `durum`/menü sürüm denetimi önbelleğini kullanıcı klasörüne değil `veri/surum-denetimi.json` içine yazar (bağlantı değiştirme yarışı kapanır). `kaldir -Temizle` kullanıcı klasöründeki önbelleği yine siler.
+- 32 bit PowerShell denetimi `-Json` komutlarından önce yapılır; `hiz -Json -AB` artık yanlış kilit dosyasıyla bekçiyle yarışmaz.
 - Bekçi, hizmetin interneti bozduğuna karar vermeden önce hizmet açıkken iki ardışık başarısız denetim ister. Önceden tek bir yavaş yanıt hizmeti durdurup saatlerce kapalı bırakabiliyordu.
 - `%LOCALAPPDATA%\GoodbyeDPI-TR` klasörü ya da içindeki dosyalar bir bağlantıysa (junction veya symlink) ölçüm geçmişi ve sürüm önbelleği yazılmaz. `kaldir -Temizle` de o klasörde bir şey silmez. Böylece aynı kullanıcı, yönetici yetkisiyle yapılan yazma ve silme işlemlerini başka bir klasöre yönlendiremez.
 - CI: checkout adımları GitHub token'ını `.git/config` içinde bırakmaz (`persist-credentials: false`). `release` işi, etiketlenen commit main dalında değilse yayımlamayı reddeder. İşlere 30 dakikalık zaman aşımı eklendi.

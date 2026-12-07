@@ -52,6 +52,7 @@ Yönetici PowerShell oturumunda:
    - [ ] `GoodbyeDPI-TR` hizmeti `Running` ve `Auto` durumunda.
    - [ ] `GoodbyeDPI-TR Bekci` zamanlanmış görevi `SYSTEM` hesabıyla kayıtlı.
    - [ ] Başlat menüsü kısayolu ve Programlar ve Özellikler kaydı oluştu.
+   - [ ] Ek kısayollar (*1 saat duraklat*, *Devam*, *Durum*) UAC onayı istiyor, doğru komutu çalıştırıyor ve pencere sonucu okumaya yetecek kadar açık kalıyor.
 3. Okuma ve ölçüm komutları:
    ```powershell
    .\gdpi-tr.ps1 durum
@@ -146,7 +147,7 @@ Yönetici PowerShell oturumunda:
    ```
    - [ ] `GoodbyeDPI-TR` hizmeti silindi.
    - [ ] `GoodbyeDPI-TR Bekci` zamanlanmış görevi silindi.
-   - [ ] Başlat menüsü kısayolu ve Programlar ve Özellikler kaydı temizlendi.
+   - [ ] Başlat menüsü kısayolları (ana ve üç ek kısayol) ve Programlar ve Özellikler kaydı temizlendi.
    - [ ] `C:\Program Files\GoodbyeDPI-TR` klasörü (`bin` dahil) kaldırıldı; kullanımda dosya kaldıysa
      "yeniden başlatıldığında silinecek" uyarısı çıktı ve yeniden başlatmadan sonra klasör yok.
    - [ ] `C:\Program Files\GoodbyeDPI-TR.lock` kilit dosyası kalmadı.

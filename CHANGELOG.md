@@ -6,6 +6,7 @@ Bu dosya GoodbyeDPI-TR sürüm değişikliklerini özetler.
 
 ### Added
 - `profil-paylas`: "İSS profil bildirimi" issue formunu kayıtlı İSS adı, AS numarası ve çalışan profille doldurulmuş olarak açan bir bağlantı yazar. IP adresi, DNS, hedefler ve ölçümler bağlantıya girmez. Hiçbir şey otomatik açılmaz veya gönderilmez.
+- Başlat menüsüne üç ek kısayol eklendi: *GoodbyeDPI-TR - 1 saat duraklat* (`duraklat -Dakika 60`), *Devam* ve *Durum*. Kurulum başarısız olursa bu kısayollar kurulum öncesindeki hâline döner; `kaldir` hepsini siler.
 - `gunluk [-Son N]`: bekçi günlüğünün son N satırını gösterir (varsayılan 50, en çok 1000). Yönetici yetkisi gerektirmez. Hizmeti durduran ve ayarı geri alan satırlar vurgulanır. `durum` komutu yalnızca son 5 satırı gösteriyordu.
 - `alan-ekle` / `alan-sil` yapıştırılan adresleri (`https://www.ornek.com/yol?x=1`) ve Türkçe karakterli alan adlarını (punycode) kabul eder.
 - Süreli duraklatma: `duraklat -Dakika N` (5–1440) veya menü **8**'de süre. Bitiş zamanı `veri/duraklatma.json` içinde tutulur; süre dolunca bekçi hizmeti `devam` ile açar ve değişikliği kaydeder. `durum` / `durum -Json` (`DuraklatmaBitisi`) bitişi gösterir. Süresiz `duraklat` ve başarılı `devam` kaydı siler; bozuk veya 24 saatten uzak kayıt yok sayılır ve duraklatma süresiz kalır.

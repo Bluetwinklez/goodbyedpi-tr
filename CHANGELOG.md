@@ -74,6 +74,9 @@ Bu dosya GoodbyeDPI-TR sürüm değişikliklerini özetler.
 ## [1.1.1] - 2026-10-21
 
 ### Fixed
+- `neden`: TCP bağlantısı kurulduktan sonra TLS aşamasında oluşan zaman aşımı (SNI tabanlı DPI'nin ClientHello'yu yanıtsız bırakması) artık "IP engeli, VPN gerekir" değil DPI engeli olarak teşhis edilir; curl'den `time_connect` de okunur. Hizmet liste modunda çalışıyor ve site listede değilse `alan-ekle` önerilir.
+- Bekçi: hizmet `devam`, süreli duraklatmanın bitişi veya services.msc ile açıldığında bekçinin eski "durduruldu" kaydı temizlenir. Önceden bu kayıt hedef denetimini kapatıyor ve her 6 saatte bir zorla profil aratıp hizmeti yeniden başlatıyordu.
+- `alan-sil -Hedef www.ornek.com`, eski sürümlerden veya elle eklenmiş `www.` satırlarını da siler.
 - Bekçi görevi bağlantı koparken hizmeti gereksiz yere durdurmuyor.
 
 ## [1.1.0] - 2026-10-21

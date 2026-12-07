@@ -50,6 +50,7 @@ Command names remain Turkish. Most read-only commands work without elevation.
 | `.\gdpi-tr.ps1 kaldir -Eski` | Admin | Also remove a legacy `GoodbyeDPI` service |
 | `.\gdpi-tr.ps1 kaldir -Temizle` | Admin | Also delete this user's measurement history |
 | `.\gdpi-tr.ps1 geri-al` | Admin | Return to the previous profile/DNS (undoes a watchdog or `bul` change; run again to go back further) |
+| `.\gdpi-tr.ps1 gunluk [-Son N]` | User | Show the last N watchdog log lines (default 50); stops and rollbacks are highlighted |
 | `.\gdpi-tr.ps1 test [-Json]` | User | Test target sites; `-Json` returns structured results |
 
 ### Speed & Connection Diagnostics (`hiz`)

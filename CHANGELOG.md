@@ -5,6 +5,7 @@ Bu dosya GoodbyeDPI-TR sürüm değişikliklerini özetler.
 ## [Unreleased] (v1.2.0 aday değişiklikleri — VM sürüm kapısı bekleniyor)
 
 ### Added
+- `gunluk [-Son N]`: bekçi günlüğünün son N satırını gösterir (varsayılan 50, en çok 1000). Yönetici yetkisi gerektirmez. Hizmeti durduran ve ayarı geri alan satırlar vurgulanır. `durum` komutu yalnızca son 5 satırı gösteriyordu.
 - `alan-ekle` / `alan-sil` yapıştırılan adresleri (`https://www.ornek.com/yol?x=1`) ve Türkçe karakterli alan adlarını (punycode) kabul eder.
 - Süreli duraklatma: `duraklat -Dakika N` (5–1440) veya menü **8**'de süre. Bitiş zamanı `veri/duraklatma.json` içinde tutulur; süre dolunca bekçi hizmeti `devam` ile açar ve değişikliği kaydeder. `durum` / `durum -Json` (`DuraklatmaBitisi`) bitişi gösterir. Süresiz `duraklat` ve başarılı `devam` kaydı siler; bozuk veya 24 saatten uzak kayıt yok sayılır ve duraklatma süresiz kalır.
 - `geri-al` (menüde 13): profil, DNS veya kapsam her değiştiğinde önceki ayar `veri/ayar-gecmisi.json` içinde tutulur (son 5). `geri-al` bunu mevcut hedef ve listeleri koruyarak, hizmet geri yüklemeli `Update-HizmetKomutu` ile uygular; bekçinin veya `bul`'un değişikliğini geri almayı sağlar.

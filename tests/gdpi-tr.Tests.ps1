@@ -1,4 +1,4 @@
-# Pester 3.4 (Windows ile gelir):  Invoke-Pester .\tests
+﻿# Pester 3.4 (Windows ile gelir):  Invoke-Pester .\tests
 . (Join-Path $PSScriptRoot '..\gdpi-tr.ps1')
 
 Describe 'Get-DurumOzeti' {
@@ -2278,8 +2278,20 @@ Describe 'Depodaki alan adı listeleri' {
 }
 
 Describe 'Windows PowerShell 5.1 kodlama uyumluluğu' {
-    # Betik BOM'suz UTF-8'dir; PS 5.1 onu ANSI (1252) okur. Örneğin "—" baytları orada tırnak
-    # karakterine dönüşüp ayrıştırmayı bozar. Betikler bu okumayla da hatasız ayrışmalı.
+    # PS 5.1, BOM'suz UTF-8 betiği ANSI kod sayfasıyla (1252/1254) okur: Türkçe mesajlar bozuk
+    # görünür ("duraklatÄ±ldÄ±"), "—" gibi karakterler tırnağa dönüşüp ayrıştırmayı bozar.
+    # Bu yüzden ASCII dışı karakter içeren her .ps1 UTF-8 BOM ile başlamalıdır.
+    It '<Ad> ASCII dışı karakter içeriyorsa UTF-8 BOM ile başlar' -TestCases @(
+        @{ Ad = 'gdpi-tr.ps1' }, @{ Ad = 'scripts\vm-verify.ps1' }, @{ Ad = 'scripts\package-release.ps1' },
+        @{ Ad = 'tests\gdpi-tr.Tests.ps1' }, @{ Ad = 'tests\vm-verify.Tests.ps1' }
+    ) {
+        param($Ad)
+        $baytlar = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot "..\$Ad"))
+        $bom = $baytlar.Length -ge 3 -and $baytlar[0] -eq 0xEF -and $baytlar[1] -eq 0xBB -and $baytlar[2] -eq 0xBF
+        $asciiDisi = @($baytlar | Where-Object { $_ -gt 0x7F }).Count -gt 0
+        if ($asciiDisi) { $bom | Should Be $true }
+    }
+    # BOM kaldırılırsa da betikler ANSI okumayla ayrışabilmeli (ikinci savunma hattı).
     It '<Ad> ANSI (1252) olarak okunduğunda da ayrışır' -TestCases @(
         @{ Ad = 'gdpi-tr.ps1' }, @{ Ad = 'scripts\vm-verify.ps1' }, @{ Ad = 'scripts\package-release.ps1' }
     ) {
@@ -2287,7 +2299,9 @@ Describe 'Windows PowerShell 5.1 kodlama uyumluluğu' {
         if ($PSVersionTable.PSEdition -eq 'Core') {
             [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance)
         }
-        $metin = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "..\$Ad"), [Text.Encoding]::GetEncoding(1252))
+        $baytlar = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot "..\$Ad"))
+        $bas = if ($baytlar.Length -ge 3 -and $baytlar[0] -eq 0xEF -and $baytlar[1] -eq 0xBB -and $baytlar[2] -eq 0xBF) { 3 } else { 0 }
+        $metin = [Text.Encoding]::GetEncoding(1252).GetString($baytlar, $bas, $baytlar.Length - $bas)
         $hatalar = $null
         [Management.Automation.Language.Parser]::ParseInput($metin, [ref]$null, [ref]$hatalar) | Out-Null
         @($hatalar).Count | Should Be 0

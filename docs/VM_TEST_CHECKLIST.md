@@ -66,6 +66,25 @@ Yönetici PowerShell oturumunda:
    - [ ] `durum -Json` geçerli JSON döndürüyor, `SonOlcum` alanı doluyor.
    - [ ] `rapor` çıktısında kullanıcı adı, tam dosya yolu veya ham IP adresi bulunmuyor.
    - [ ] `hiz -DnsSirala` ve `hiz -Oneriler` hiçbir ayarı değiştirmeden temiz çalışıyor.
+4. Teşhis:
+   ```powershell
+   .\gdpi-tr.ps1 neden -Hedef discord.com
+   .\gdpi-tr.ps1 neden -Hedef ornek-kapsam-disi.com.tr
+   ```
+   - [ ] Engelli bir hedefte TLS el sıkışması zaman aşımına uğruyorsa sonuç "DPI / SNI engeli" diyor, "IP engeli, VPN gerekir" demiyor.
+   - [ ] Listede olmayan bir alan için `alan-ekle` önerisi çıkıyor.
+5. Yedek ve geri yükleme:
+   ```powershell
+   .\gdpi-tr.ps1 alan-ekle -Hedef ornek-test.com
+   .\gdpi-tr.ps1 yedekle
+   .\gdpi-tr.ps1 alan-sil -Hedef ornek-test.com
+   .\gdpi-tr.ps1 geri-yukle -Dosya <yedek> -Onizleme
+   .\gdpi-tr.ps1 geri-yukle -Dosya <yedek>
+   ```
+   - [ ] `yedekle` yönetici istemeden çalışıyor ve var olan bir yedeğin üzerine yazmıyor.
+   - [ ] `-Onizleme` hiçbir şeyi değiştirmeden eklenecek alanları, profili ve DNS'i listeliyor.
+   - [ ] Geri yüklemeden sonra `ornek-test.com` listede, hizmet `Running` ve profil/DNS yedekteki değerlerde.
+   - [ ] 1 MB'tan büyük veya `bicim` alanı farklı bir dosya reddediliyor.
 
 ---
 
@@ -123,6 +142,10 @@ Yönetici PowerShell oturumunda:
 2. **Standart Kullanıcı** oturumuyla giriş yap:
    - [ ] `durum -Json`, `rapor`, `hiz -Tekrar 2`, `hiz -Oneriler` yönetici istemeden çalışıyor.
    - [ ] `C:\Program Files\GoodbyeDPI-TR\veri\ayarlar.json` veya `gdpi-tr.ps1` üzerine yazma denemesi `Access Denied` ile reddediliyor.
+3. Yükseltilmiş süreçte kullanıcı ortamına güvenilmediğini doğrula (Standart Kullanıcı oturumunda `HKCU\Environment` altına yaz, ardından yönetici olarak çalıştır):
+   - [ ] `ProgramFiles` ve `ProgramData` değerleri sahte bir klasöre yönlendirilse bile `durum` ve `liste-guncelle` gerçek `C:\Program Files\GoodbyeDPI-TR` klasörünü kullanıyor.
+   - [ ] `PSModulePath`'e eklenen kullanıcı klasöründeki bir modül yükseltilmiş oturumda yüklenmiyor.
+   - [ ] Yönetici olarak çalışan `durum`, sürüm önbelleğini `%LOCALAPPDATA%` yerine `C:\Program Files\GoodbyeDPI-TR\veri\surum-denetimi.json` dosyasına yazıyor.
 
 ---
 

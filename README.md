@@ -47,6 +47,9 @@ Command names remain Turkish. Most read-only commands work without elevation.
 | `.\gdpi-tr.ps1 rapor -IssDahil` | User | Also include the saved ISP name and AS number (opt-in) |
 | `.\gdpi-tr.ps1 kaldir` | Admin | Uninstall the service, watchdog, and app files safely |
 | `.\gdpi-tr.ps1 kaldir -Eski` | Admin | Also remove a legacy `GoodbyeDPI` service |
+| `.\gdpi-tr.ps1 kaldir -Temizle` | Admin | Also delete this user's measurement history |
+| `.\gdpi-tr.ps1 geri-al` | Admin | Return to the previous profile/DNS (undoes a watchdog or `bul` change; run again to go back further) |
+| `.\gdpi-tr.ps1 test [-Json]` | User | Test target sites; `-Json` returns structured results |
 
 ### Speed & Connection Diagnostics (`hiz`)
 
@@ -74,7 +77,7 @@ All `hiz` modes support **`-Json`** for structured output (only `-AB` requires e
 | `.\gdpi-tr.ps1 kategori-kapat -Kategori oyun` | Admin | Exclude a category from the active list (refused if a saved test target is in it) |
 | `.\gdpi-tr.ps1 kategori-ac -Kategori oyun` | Admin | Re-enable a category |
 
-> **Interactive menu (`GoodbyeDPI-TR.cmd`):** Options **1–10** cover setup, status, doctor, list refresh, uninstall, pause (**8**), resume (**9**), and privacy report (**10**). Option **11** opens the **Speed & Diagnostics submenu**, and option **12** opens the **Domain Lists submenu** (custom domains and categories).
+> **Interactive menu (`GoodbyeDPI-TR.cmd`):** Options **1–10** cover setup, status, doctor, list refresh, uninstall, pause (**8**), resume (**9**), and privacy report (**10**). Option **11** opens the **Speed & Diagnostics submenu**, and option **12** opens the **Domain Lists submenu** (custom domains and categories), and option **13** returns to the previous profile/DNS.
 
 Set `GDPI_TR_GUNCELLEME_DENETIMI=0` to disable the release check in `durum` and the menu. The check only reports a newer version; it never downloads or installs anything.
 

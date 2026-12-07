@@ -5,6 +5,10 @@ Bu dosya GoodbyeDPI-TR sürüm değişikliklerini özetler.
 ## [Unreleased] (v1.2.0 aday değişiklikleri — VM sürüm kapısı bekleniyor)
 
 ### Added
+- `geri-al` (menüde 13): profil, DNS veya kapsam her değiştiğinde önceki ayar `veri/ayar-gecmisi.json` içinde tutulur (son 5). `geri-al` bunu mevcut hedef ve listeleri koruyarak, hizmet geri yüklemeli `Update-HizmetKomutu` ile uygular; bekçinin veya `bul`'un değişikliğini geri almayı sağlar.
+- `test -Json`: hedef ve genel kontrol sitelerinin sonuçlarını yapılandırılmış döndürür.
+- `kaldir -Temizle`: çalıştıran kullanıcının ölçüm geçmişini de siler; parametre olmadan geçmişin korunduğu yazılır.
+- `durum -Json` kapalı kategorileri (`KapaliKategoriler`) gösterir; bekçi ve kategori okuma uyarıları JSON çıktısına karışmaz, `Uyarilar` alanına eklenir.
 - **Liste kategorileri:** `turkiye.txt` içinde `# [sohbet]`, `# [oyun]`, `# [okuma]` başlıkları; `kategori-listele [-Json]`, `kategori-kapat -Kategori`, `kategori-ac -Kategori` (kayıtlı test hedefi kategorideyse kapatma reddedilir; eski sürümler başlıkları yorum olarak okur).
 - `bul -Onizleme`: profil/DNS arar, kaydetmez ve mevcut ayarla farkı gösterir.
 - `rapor -IssDahil`: isteğe bağlı olarak kayıtlı İSS adı ve AS numarasını ekler.

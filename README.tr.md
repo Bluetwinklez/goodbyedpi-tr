@@ -59,6 +59,9 @@ Kurulum sonrası araç `C:\Program Files\GoodbyeDPI-TR` altında kalır, Başlat
 | `.\gdpi-tr.ps1 rapor -IssDahil` | Kullanıcı | Kayıtlı İSS adı ve AS numarasını da ekle (isteğe bağlı) |
 | `.\gdpi-tr.ps1 kaldir` | Yönetici | Hizmeti, bekçi görevini ve uygulama dosyalarını güvenle kaldır |
 | `.\gdpi-tr.ps1 kaldir -Eski` | Yönetici | Eski `GoodbyeDPI` hizmetini de kaldır |
+| `.\gdpi-tr.ps1 kaldir -Temizle` | Yönetici | Bu kullanıcının ölçüm geçmişini de sil |
+| `.\gdpi-tr.ps1 geri-al` | Yönetici | Önceki profil/DNS ayarına dön (bekçi veya `bul` değişikliğini geri alır; tekrar çalıştırınca bir öncekine gider) |
+| `.\gdpi-tr.ps1 test [-Json]` | Kullanıcı | Hedef siteleri test et; `-Json` yapılandırılmış sonuç verir |
 
 ### Hız ve Bağlantı Teşhisi (`hiz`)
 
@@ -86,7 +89,7 @@ Tüm `hiz` kipleri **`-Json`** çıktısını destekler (yalnızca `-AB` yöneti
 | `.\gdpi-tr.ps1 kategori-kapat -Kategori oyun` | Yönetici | Kategoriyi etkin listeden çıkar (kayıtlı test hedefi o kategorideyse reddedilir) |
 | `.\gdpi-tr.ps1 kategori-ac -Kategori oyun` | Yönetici | Kapatılan kategoriyi geri aç |
 
-> **Etkileşimli menü (`GoodbyeDPI-TR.cmd`):** **1–10** arası seçenekler kurulum, durum, doktor, liste güncelleme, kaldırma, duraklatma (**8**), devam (**9**) ve gizlilik raporunu (**10**) sunar. **11** numaralı seçenek **Hız ve Teşhis alt menüsünü**, **12** numaralı seçenek **Alan Adı Listeleri alt menüsünü** (özel liste ve kategoriler) açar.
+> **Etkileşimli menü (`GoodbyeDPI-TR.cmd`):** **1–10** arası seçenekler kurulum, durum, doktor, liste güncelleme, kaldırma, duraklatma (**8**), devam (**9**) ve gizlilik raporunu (**10**) sunar. **11** numaralı seçenek **Hız ve Teşhis alt menüsünü**, **12** numaralı seçenek **Alan Adı Listeleri alt menüsünü** (özel liste ve kategoriler) açar, **13** önceki profil/DNS ayarına döner.
 
 `durum` ve menüdeki yeni sürüm denetimini kapatmak için `GDPI_TR_GUNCELLEME_DENETIMI=0` ayarlayın. Denetim yalnızca bildirir; hiçbir şey indirmez veya kurmaz.
 

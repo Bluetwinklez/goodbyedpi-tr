@@ -2161,3 +2161,114 @@ Describe 'Windows PowerShell 5.1 kodlama uyumluluğu' {
         @($hatalar).Count | Should Be 0
     }
 }
+
+Describe 'Ayar geçmişi ve geri-al' {
+    BeforeEach {
+        $script:EskiAyarYollari = @($Script:AyarDosyasi, $Script:AyarGecmisiDosyasi)
+        $dizin = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $dizin | Out-Null
+        $Script:AyarDosyasi = Join-Path $dizin 'ayarlar.json'
+        $Script:AyarGecmisiDosyasi = Join-Path $dizin 'ayar-gecmisi.json'
+        Mock Baslik { }
+        Mock Yaz { }
+        Mock Basari { }
+        Mock Uyari { }
+    }
+    AfterEach {
+        $Script:AyarDosyasi, $Script:AyarGecmisiDosyasi = $script:EskiAyarYollari
+    }
+    function Yeni-Ayar($Profil, $Arg, $Dns = $null) {
+        [pscustomobject]@{ profil = $Profil; arg = $Arg; genel = $false; dns = $Dns; hedefler = @('discord.com') }
+    }
+
+    It 'yalnızca profil/DNS değişince önceki ayarı geçmişe ekler ve sınırı korur' {
+        Save-Ayarlar (Yeni-Ayar 'modern-9' '-9')
+        @(Read-AyarGecmisi).Count | Should Be 0
+        Save-Ayarlar (Yeni-Ayar 'modern-9' '-9')
+        @(Read-AyarGecmisi).Count | Should Be 0
+        Save-Ayarlar (Yeni-Ayar 'modern-5' '-5')
+        $g = @(Read-AyarGecmisi)
+        $g.Count | Should Be 1
+        $g[0].ayar.profil | Should Be 'modern-9'
+        for ($i = 0; $i -lt 8; $i++) {
+            $p = if ($i % 2) { 'modern-5' } else { 'modern-9' }
+            Save-Ayarlar (Yeni-Ayar $p ('-' + $p.Substring(7)))
+        }
+        @(Read-AyarGecmisi).Count | Should Be $Script:AyarGecmisiSiniri
+    }
+    It 'geri-al önceki profili hedefleri koruyarak uygular' {
+        $dns = [pscustomobject]@{ Ad = 'Quad9 (filtresiz)'; V4 = '9.9.9.10'; V6 = '2620:fe::10'; Port = 9953; V6Etkin = $false }
+        Save-Ayarlar (Yeni-Ayar 'modern-9' '-9' $dns)
+        $yeni = Yeni-Ayar 'modern-5' '-5'
+        $yeni.hedefler = @('ornek.com')
+        Save-Ayarlar $yeni
+        Mock Update-HizmetKomutu { $script:Uygulanan = $Ayar }
+        Invoke-GeriAl | Should Be $true
+        $script:Uygulanan.profil | Should Be 'modern-9'
+        $script:Uygulanan.dns.V4 | Should Be '9.9.9.10'
+        @($script:Uygulanan.hedefler) -join ',' | Should Be 'ornek.com'
+    }
+    It 'dönülecek farklı ayar yoksa hizmete dokunmaz' {
+        Save-Ayarlar (Yeni-Ayar 'modern-9' '-9')
+        Mock Update-HizmetKomutu { throw 'Hizmet değişmemeli.' }
+        Invoke-GeriAl | Should Be $false
+        Assert-MockCalled Update-HizmetKomutu -Times 0 -Exactly -Scope It
+    }
+    It 'geçmişteki geçersiz profili uygulamaz' {
+        Save-Ayarlar (Yeni-Ayar 'modern-9' '-9')
+        Save-Json ([pscustomobject]@{ kayitlar = @([pscustomobject]@{ tarih = '2026-12-01T10:00:00'; ayar = (Yeni-Ayar 'kotu' '--evil') }) }) $Script:AyarGecmisiDosyasi
+        Mock Update-HizmetKomutu { throw 'Hizmet değişmemeli.' }
+        { Invoke-GeriAl } | Should Throw
+        Assert-MockCalled Update-HizmetKomutu -Times 0 -Exactly -Scope It
+    }
+}
+
+Describe 'test -Json ve durum kategorileri' {
+    It 'Get-TestSonuclari hedef ve kontrol sonuçlarını ekrana yazmadan döndürür' {
+        Mock Invoke-HttpsOlcum { [pscustomobject]@{ Alan = $Alan; Erisim = ($Alan -ne 'engelli.example'); HttpKodu = '200'; Durum = 'x'; Aciklama = 'y' } }
+        Mock Write-HttpsSonucu { throw 'Ekrana yazılmamalı.' }
+        $r = @(Get-TestSonuclari @('engelli.example', 'engelli.example'))
+        @($r | Where-Object Tur -eq 'hedef').Count | Should Be 1
+        ($r | Where-Object Tur -eq 'hedef').Erisim | Should Be $false
+        @($r | Where-Object Tur -eq 'kontrol').Count | Should Be @($Script:KontrolSiteleri).Count
+    }
+    It 'durum -Json kapalı kategorileri gösterir, okuma uyarısını çıktıya karıştırmaz' {
+        Mock Get-GdpiHizmetBilgisi { $null }
+        Mock Read-Ayarlar { }
+        Mock Read-OlcumGecmisi { @() }
+        Mock Read-BekciDurumu { [pscustomobject]@{ sonDegisiklik = $null } }
+        Mock Read-Json { throw 'bozuk' } -ParameterFilter { $Yol -eq $Script:KategoriDosyasi }
+        Mock Uyari { throw 'Uyari doğrudan yazılmamalı.' }
+        $d = Get-DurumOzeti
+        @($d.KapaliKategoriler).Count | Should Be 0
+        @($d.Uyarilar | Where-Object { $_ -match 'Kategori ayarı okunamadı' }).Count | Should Be 1
+    }
+}
+
+Describe 'kaldir -Temizle' {
+    It 'ölçüm geçmişini yalnızca -Temizle ile siler' {
+        $eski = @($Script:KurulumDizini, $Script:EskiVeriDizini, $Script:Kisayol, $Script:KaldirmaAnahtari, $Script:OlcumDosyasi)
+        $Script:KurulumDizini = Join-Path $TestDrive 'yok-kurulum'
+        $Script:EskiVeriDizini = Join-Path $TestDrive 'yok-eski'
+        $Script:Kisayol = Join-Path $TestDrive 'yok-kisayol'
+        $Script:KaldirmaAnahtari = Join-Path $TestDrive 'yok-anahtar'
+        $Script:OlcumDosyasi = Join-Path $TestDrive 'kullanici\GoodbyeDPI-TR\olcumler.json'
+        try {
+            New-Item -ItemType Directory -Path (Split-Path $Script:OlcumDosyasi) -Force | Out-Null
+            '[]' | Set-Content $Script:OlcumDosyasi
+            Mock Assert-KurulumSilmeYolu { }
+            Mock Remove-Hizmet { $false }
+            Mock Get-BekciGorevi { }
+            Mock Baslik { }
+            Mock Yaz { }
+            Mock Basari { }
+            Invoke-Kaldir
+            Test-Path $Script:OlcumDosyasi | Should Be $true
+            Invoke-Kaldir -Temizle
+            Test-Path $Script:OlcumDosyasi | Should Be $false
+            Test-Path (Split-Path $Script:OlcumDosyasi) | Should Be $false
+        } finally {
+            $Script:KurulumDizini, $Script:EskiVeriDizini, $Script:Kisayol, $Script:KaldirmaAnahtari, $Script:OlcumDosyasi = $eski
+        }
+    }
+}

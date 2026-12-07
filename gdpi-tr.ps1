@@ -16,13 +16,15 @@
     .\gdpi-tr.ps1 bul -Onizleme   çalışan profili bul ama kaydetme; mevcut ayarla farkı göster
     .\gdpi-tr.ps1 kur             bulunan ayarla hizmet olarak kur
     .\gdpi-tr.ps1 kaldir [-Eski]  tamamen kaldır (-Eski: eski GoodbyeDPI hizmetini de)
+    .\gdpi-tr.ps1 kaldir -Temizle kaldır ve bu kullanıcının ölçüm geçmişini de sil
+    .\gdpi-tr.ps1 geri-al         önceki profil/DNS ayarına dön (bekçi veya bul değişikliğini geri alır)
     .\gdpi-tr.ps1 durum           hizmet, bekçi ve erişim durumu
     .\gdpi-tr.ps1 duraklat        hizmeti durdur; yeniden açılışta başlatma
     .\gdpi-tr.ps1 devam           duraklatılan hizmeti tekrar etkinleştir
     .\gdpi-tr.ps1 doktor          çakışan yazılım ve sorun taraması
     .\gdpi-tr.ps1 rapor           özel bilgileri içermeyen yerel teşhis JSON'u üret
     .\gdpi-tr.ps1 rapor -IssDahil raporuna İSS adı ve AS numarasını da ekle (isteğe bağlı)
-    .\gdpi-tr.ps1 test            hedef siteleri test et
+    .\gdpi-tr.ps1 test [-Json]    hedef siteleri test et (-Json: yapılandırılmış çıktı)
     .\gdpi-tr.ps1 hiz [-Tekrar N] bağlantı aşamalarının sürelerini ölç (yönetici gerekmez)
     .\gdpi-tr.ps1 hiz -Kaydet     ölçümü kullanıcı klasörüne kaydet ve öncekiyle karşılaştır
     .\gdpi-tr.ps1 hiz -Gecmis     kayıtlı ölçümleri listele
@@ -42,7 +44,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('menu', 'bul', 'kur', 'kaldir', 'durum', 'duraklat', 'devam', 'doktor', 'test', 'liste-guncelle', 'bekci', 'rapor', 'hiz', 'alan-ekle', 'alan-sil', 'alan-listele', 'kategori-listele', 'kategori-ac', 'kategori-kapat')]
+    [ValidateSet('menu', 'bul', 'kur', 'kaldir', 'durum', 'duraklat', 'devam', 'doktor', 'test', 'liste-guncelle', 'bekci', 'rapor', 'hiz', 'alan-ekle', 'alan-sil', 'alan-listele', 'kategori-listele', 'kategori-ac', 'kategori-kapat', 'geri-al')]
     [string]$Komut = 'menu',
     [switch]$Eski,
     [switch]$Genel,
@@ -59,7 +61,8 @@ param(
     [string[]]$IndirmeUrl,
     [string]$Kategori,
     [switch]$IssDahil,
-    [switch]$Onizleme
+    [switch]$Onizleme,
+    [switch]$Temizle
 )
 
 $ErrorActionPreference = 'Stop'
@@ -80,6 +83,9 @@ $Script:EskiVeriDizini = Join-Path $env:ProgramData 'GoodbyeDPI-TR'   # 1.0.0
 $Script:AyarDosyasi = Join-Path $Script:VeriDizini 'ayarlar.json'
 $Script:BekciDosyasi = Join-Path $Script:VeriDizini 'bekci.json'
 $Script:KategoriDosyasi = Join-Path $Script:VeriDizini 'kategoriler.json'
+# Uygulanan ayarlar değiştikçe önceki ayar burada tutulur (geri-al için, en yenisi başta).
+$Script:AyarGecmisiDosyasi = Join-Path $Script:VeriDizini 'ayar-gecmisi.json'
+$Script:AyarGecmisiSiniri = 5
 $Script:KategoriBasligi = '^\s*#\s*\[([A-Za-z0-9-]{1,32})\]\s*$'
 $Script:GunlukDosyasi = Join-Path $Script:VeriDizini 'bekci.log'
 $Script:KaynakDizini = $PSScriptRoot
@@ -323,7 +329,38 @@ function Save-Json($Nesne, [string]$Yol) {
 function Read-Ayarlar([System.Collections.Generic.List[string]]$Uyarilar) {
     return Read-Json $Script:AyarDosyasi $Uyarilar
 }
-function Save-Ayarlar($Ayarlar) { Save-Json $Ayarlar $Script:AyarDosyasi }
+function Save-Ayarlar($Ayarlar) {
+    # Profil, DNS veya kapsam değişiyorsa önceki ayar geçmişe eklenir. Geçmiş yazılamazsa
+    # ayar yine kaydedilir; geçmiş yalnızca geri-al kolaylığıdır.
+    $mevcut = $null
+    try { $mevcut = Read-Ayarlar } catch { Write-Verbose "Önceki ayar okunamadı: $($_.Exception.Message)" }
+    if ($mevcut -and -not (Test-AyniAyar $mevcut $Ayarlar)) { Add-AyarGecmisi $mevcut }
+    Save-Json $Ayarlar $Script:AyarDosyasi
+}
+
+function Read-AyarGecmisi {
+    try {
+        $g = Read-Json $Script:AyarGecmisiDosyasi
+    } catch {
+        Uyari "Ayar geçmişi okunamadı: $($_.Exception.Message)"
+        return @()
+    }
+    if (-not $g -or -not ($g.PSObject.Properties.Name -contains 'kayitlar')) { return @() }
+    return @(@($g.kayitlar) | Where-Object {
+        # PowerShell 7 ISO tarihleri DateTime'a çevirir; 5.1 metin bırakır.
+        $_ -and $_.ayar -and ($_.tarih -is [string] -or $_.tarih -is [datetime]) -and $_.ayar.profil -is [string]
+    } | Select-Object -First $Script:AyarGecmisiSiniri)
+}
+
+function Add-AyarGecmisi($Ayar) {
+    $yeni = [pscustomobject]@{ tarih = (Get-Date).ToString('s'); ayar = $Ayar }
+    $kayitlar = @(@($yeni) + @(Read-AyarGecmisi) | Select-Object -First $Script:AyarGecmisiSiniri)
+    try {
+        Save-Json ([pscustomobject]@{ kayitlar = $kayitlar }) $Script:AyarGecmisiDosyasi
+    } catch {
+        Uyari "Ayar geçmişi yazılamadı: $($_.Exception.Message)"
+    }
+}
 
 # --- Liste ----------------------------------------------------------------
 
@@ -367,12 +404,13 @@ function Get-ListeKategorileri([string[]]$Dosyalar) {
     return $sonuc
 }
 
-function Get-KapaliKategoriler {
+function Get-KapaliKategoriler([System.Collections.Generic.List[string]]$Uyarilar) {
     # Bozuk veya eksik dosya hiçbir kategoriyi kapatmaz (güvenli varsayılan: tüm liste açık).
     try {
-        $k = Read-Json $Script:KategoriDosyasi
+        $k = Read-Json $Script:KategoriDosyasi $Uyarilar
     } catch {
-        Uyari "Kategori ayarı okunamadı; tüm kategoriler açık kabul edildi: $($_.Exception.Message)"
+        $mesaj = "Kategori ayarı okunamadı; tüm kategoriler açık kabul edildi: $($_.Exception.Message)"
+        if ($null -ne $Uyarilar) { $Uyarilar.Add($mesaj) } else { Uyari $mesaj }
         return @()
     }
     if (-not $k -or -not ($k.PSObject.Properties.Name -contains 'kapali')) { return @() }
@@ -1991,6 +2029,34 @@ function Invoke-BulOnizleme([string[]]$Hedefler, [switch]$Genel) {
     return $yeni
 }
 
+function Invoke-GeriAl {
+    # Yalnızca profil, DNS ve kapsam geri alınır; hedefler ve listeler mevcut haliyle kalır.
+    # Uygulama Update-HizmetKomutu ile yapılır: başarısız olursa eski komut geri yüklenir.
+    Baslik 'Önceki ayara dönüş'
+    $mevcut = Read-Ayarlar
+    if (-not $mevcut) { throw 'Kayıtlı ayar yok; önce kurulum yapın.' }
+    $kayit = @(Read-AyarGecmisi) | Where-Object { -not (Test-AyniAyar $mevcut $_.ayar) } | Select-Object -First 1
+    if (-not $kayit) {
+        Uyari 'Dönülecek farklı bir önceki ayar yok.'
+        return $false
+    }
+    $hedef = $mevcut | ConvertTo-Json -Depth 5 | ConvertFrom-Json
+    foreach ($alan in 'profil', 'arg', 'dns', 'genel') {
+        $deger = $null
+        if ($kayit.ayar.PSObject.Properties.Name -contains $alan) { $deger = $kayit.ayar.$alan }
+        $hedef | Add-Member -NotePropertyName $alan -NotePropertyValue $deger -Force
+    }
+    $hedef | Add-Member -NotePropertyName 'tarih' -NotePropertyValue (Get-Date).ToString('s') -Force
+    Get-HizmetKomutu $hedef | Out-Null
+    $dnsAdi = { param($a) if ($a.dns) { [string]$a.dns.Ad } else { 'yönlendirme yok' } }
+    Yaz "  Profil: $($mevcut.profil) -> $($hedef.profil)"
+    Yaz "  DNS:    $(& $dnsAdi $mevcut) -> $(& $dnsAdi $hedef)"
+    Yaz "  Kayıt tarihi: $($kayit.tarih)" 'DarkGray'
+    Update-HizmetKomutu $hedef
+    Basari 'Önceki ayar uygulandı. Tekrar geri-al çalıştırırsanız bir önceki ayara dönülür.'
+    return $true
+}
+
 function Get-KaldirmaDegerleri {
     $cmd = Join-Path $Script:KurulumDizini 'GoodbyeDPI-TR.cmd'
     return @{
@@ -2297,7 +2363,7 @@ function Remove-KurulumDizini {
 }
 
 function Invoke-Kaldir {
-    param([switch]$Eski)
+    param([switch]$Eski, [switch]$Temizle)
     Baslik 'Kaldırma'
     Assert-KurulumSilmeYolu
     if (Remove-Hizmet $Script:HizmetAdi) { Basari "$Script:HizmetAdi hizmeti kaldırıldı" } else { Yaz '  GoodbyeDPI-TR hizmeti yok.' }
@@ -2333,7 +2399,33 @@ function Invoke-Kaldir {
     if (Test-Path -LiteralPath $Script:EskiVeriDizini) {
         Uyari "Eski sürümün veri klasörü korundu: $Script:EskiVeriDizini"
     }
+    # Ölçüm geçmişi kullanıcı klasöründedir; yalnızca -Temizle ile ve bu kullanıcı için silinir.
+    if ($Script:OlcumDosyasi -and (Test-Path -LiteralPath $Script:OlcumDosyasi)) {
+        if ($Temizle) {
+            foreach ($y in @($Script:OlcumDosyasi, "$Script:OlcumDosyasi.bak")) {
+                if (Test-Path -LiteralPath $y) { Remove-Item -LiteralPath $y -Force }
+            }
+            $dizin = Split-Path $Script:OlcumDosyasi
+            if (-not (Get-ChildItem -LiteralPath $dizin -Force)) { Remove-Item -LiteralPath $dizin -Force }
+            Basari 'Bu kullanıcının ölçüm geçmişi silindi.'
+        } else {
+            Yaz "  Ölçüm geçmişi korundu: $Script:OlcumDosyasi (silmek için: kaldir -Temizle)" 'DarkGray'
+        }
+    }
     Yaz '  DNS ayarlarınıza dokunulmadı; bu araç sistem DNS ayarını değiştirmez.'
+}
+
+function Get-TestSonuclari([string[]]$Hedefler) {
+    # Yalnızca ölçüm; ekrana yazmaz. Tur: hedef (istenen site) veya kontrol (genel internet).
+    $sonuc = foreach ($h in @($Hedefler | Select-Object -Unique)) {
+        $o = Invoke-HttpsOlcum $h
+        [pscustomobject]@{ Alan = $o.Alan; Tur = 'hedef'; Erisim = [bool]$o.Erisim; HttpKodu = $o.HttpKodu; Durum = $o.Durum; Aciklama = $o.Aciklama }
+    }
+    $kontrol = foreach ($k in $Script:KontrolSiteleri) {
+        $o = Invoke-HttpsOlcum $k
+        [pscustomobject]@{ Alan = $o.Alan; Tur = 'kontrol'; Erisim = [bool]$o.Erisim; HttpKodu = $o.HttpKodu; Durum = $o.Durum; Aciklama = $o.Aciklama }
+    }
+    return @(@($sonuc) + @($kontrol))
 }
 
 function Invoke-Test {
@@ -2375,6 +2467,7 @@ function Get-DurumOzeti {
         AyarOkundu = $false
         SonOlcum = $null
         BekciSonDegisiklik = $null
+        KapaliKategoriler = @()
         Uyarilar = @()
         Hatalar = @()
     }
@@ -2403,6 +2496,7 @@ function Get-DurumOzeti {
     } catch {
         $sonuc.Hatalar += 'Kaydedilmiş ayarlar okunamadı veya doğrulanamadı.'
     }
+    $sonuc.KapaliKategoriler = @(Get-KapaliKategoriler $uyarilar)
     try {
         $bekci = Read-BekciDurumu
         if ($bekci.sonDegisiklik) {
@@ -3161,6 +3255,7 @@ function Show-Menu {
         Yaz '  10) Gizlilik korumalı teşhis raporu oluştur'
         Yaz '  11) Hız ve teşhis menüsü (ölçüm, A/B, DNS, öneriler, indirme)'
         Yaz '  12) Alan adı listeleri (özel liste, kategoriler)'
+        Yaz '  13) Önceki profil/DNS ayarına dön'
         Yaz '  0) Çıkış'
         $s = Read-Host 'Seçim'
         try {
@@ -3177,6 +3272,7 @@ function Show-Menu {
                 '10' { Invoke-Rapor }
                 '11' { Show-HizMenu }
                 '12' { Show-AlanMenu }
+                '13' { Invoke-KilitliIslem { Invoke-GeriAl | Out-Null } }
                 '0' { return }
             }
         } catch {
@@ -3194,9 +3290,14 @@ function Main {
     if (-not $Script:Hedefler) { $Script:Hedefler = $Script:VarsayilanHedefler }
 
     if ($Json) {
-        if ($Komut -notin @('durum', 'hiz', 'alan-listele', 'kategori-listele')) {
-            [Console]::Error.WriteLine('-Json yalnızca durum, hiz, alan-listele ve kategori-listele komutlarında kullanılabilir.')
+        if ($Komut -notin @('durum', 'hiz', 'test', 'alan-listele', 'kategori-listele')) {
+            [Console]::Error.WriteLine('-Json yalnızca durum, hiz, test, alan-listele ve kategori-listele komutlarında kullanılabilir.')
             exit 1
+        }
+        if ($Komut -eq 'test') {
+            $Script:JsonModu = $true
+            ConvertTo-Json -InputObject @(Get-TestSonuclari $Script:Hedefler) -Depth 3
+            return
         }
         if ($Komut -eq 'kategori-listele') {
             $Script:JsonModu = $true
@@ -3204,6 +3305,8 @@ function Main {
             return
         }
         if ($Komut -eq 'durum') {
+            # Yaz/Uyari çıktısı JSON'a karışmasın (bekçi ve kategori okumaları uyarı yazabilir).
+            $Script:JsonModu = $true
             Get-DurumOzeti | ConvertTo-Json -Depth 5
             return
         }
@@ -3264,7 +3367,8 @@ function Main {
             }
             # -Genel veya -Hedef verildiyse kayıtlı ayar yerine yeniden aranır.
             'kur'    { Invoke-KilitliIslem { Invoke-Kur -Hedefler $Script:Hedefler -Genel:$Genel -YenidenBul:($Genel -or $hedefVerildi) } }
-            'kaldir' { Invoke-KilitliIslem { Invoke-Kaldir -Eski:$Eski } }
+            'kaldir' { Invoke-KilitliIslem { Invoke-Kaldir -Eski:$Eski -Temizle:$Temizle } }
+            'geri-al' { Invoke-KilitliIslem { Invoke-GeriAl | Out-Null } }
             'durum'  { Invoke-Durum }
             'duraklat' { Invoke-KilitliIslem { Invoke-Duraklat } }
             'devam' { Invoke-KilitliIslem { Invoke-Devam } }

@@ -2720,7 +2720,12 @@ Describe 'neden (engel teşhisi)' {
     It 'curl çıktısındaki bağlantı süresini okur' {
         function Sahte-TlsCurl { $global:LASTEXITCODE = 28; '000|0.081' }
         Mock Get-Curl { 'Sahte-TlsCurl' }
-        (Invoke-HttpsOlcum 'site.example').Durum | Should Be 'tls'
+        try {
+            (Invoke-HttpsOlcum 'site.example').Durum | Should Be 'tls'
+        } finally {
+            # CI adımı son $LASTEXITCODE ile çıkar; sahte curl'ün 28'i sızmasın.
+            $global:LASTEXITCODE = 0
+        }
     }
     It 'liste modunda site listede değilse alan-ekle önerir' {
         $t = Get-EngelTeshisi (Sonuc 35) (Sonuc 35) $true $true $false

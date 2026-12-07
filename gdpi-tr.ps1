@@ -427,6 +427,23 @@ function Test-AlanAdi([string]$Alan) {
     return $Alan -match '^(?=.{2,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$'
 }
 
+function ConvertTo-AlanAdi([string]$Girdi) {
+    # Kullanıcının yapıştırdığı adresi alan adına çevirir: "https://www.Örnek.com.tr/yol?x=1"
+    # -> "xn--rnek-zoa.com.tr". GoodbyeDPI kara listesi alt alan adlarını da kapsadığı için
+    # baştaki "www." atılır. Sonuç yine Test-AlanAdi ile doğrulanmalıdır.
+    $a = ([string]$Girdi).Trim().ToLowerInvariant()
+    $a = $a -replace '^[a-z][a-z0-9+.-]*://', ''
+    $a = $a -replace '^[^/?#]*@', ''
+    $a = $a -replace '[/?#].*$', ''
+    $a = $a -replace ':\d{1,5}$', ''
+    $a = $a.TrimEnd('.')
+    if ($a.StartsWith('www.')) { $a = $a.Substring(4) }
+    if ($a -match '[^\x00-\x7F]') {
+        try { $a = (New-Object Globalization.IdnMapping).GetAscii($a) } catch { return $a }
+    }
+    return $a
+}
+
 function Read-AlanAdlari([string[]]$Dosyalar, [string[]]$KapaliKategoriler = @()) {
     # "# [kategori]" satırı, sonraki alan adlarını bir sonraki başlığa kadar o kategoriye bağlar.
     # Eski sürümler bu satırı yorum olarak okur; liste biçimi geriye uyumludur.
@@ -2992,8 +3009,8 @@ function Update-KullaniciListesi {
     $hedef = Join-Path $listeDizini 'kullanici.txt'
     $birlesik = Join-Path $Script:KurulumDizini 'liste.txt'
 
-    $normEkle = @($Ekle | ForEach-Object { ([string]$_).Trim().ToLowerInvariant() } | Where-Object { $_ } | Select-Object -Unique)
-    $normSil = @($Sil | ForEach-Object { ([string]$_).Trim().ToLowerInvariant() } | Where-Object { $_ } | Select-Object -Unique)
+    $normEkle = @($Ekle | ForEach-Object { ConvertTo-AlanAdi $_ } | Where-Object { $_ } | Select-Object -Unique)
+    $normSil = @($Sil | ForEach-Object { ConvertTo-AlanAdi $_ } | Where-Object { $_ } | Select-Object -Unique)
     foreach ($a in ($normEkle + $normSil)) {
         if (-not (Test-AlanAdi $a)) { throw "Geçersiz alan adı: $a" }
     }
@@ -3147,6 +3164,11 @@ function Invoke-Bekci {
         Yaz 'Süreli duraklatma bitti; hizmet yeniden açıldı.'
         return
     }
+    # Duraklatma başka yoldan (ör. services.msc) bittiyse eski kayıt ileride kullanıcının kendi
+    # devre dışı bırakmasını geri almasın.
+    if ([IO.File]::Exists($Script:DuraklatmaDosyasi) -or [IO.File]::Exists("$Script:DuraklatmaDosyasi.bak")) {
+        Set-DuraklatmaBitisi $null
+    }
     $ayar = Read-Ayarlar
     if (-not $ayar) { return }
     $durum = Read-BekciDurumu
@@ -3174,9 +3196,19 @@ function Invoke-Bekci {
     if ($ayar.dns -and -not (Test-DnsSunucusu $ayar.dns @($kontrolAlani) 3)) {
         Yaz "DNS sunucusu yanıt vermiyor: $($ayar.dns.Ad)"
         $yeni = Find-DnsSunucusu @($kontrolAlani)
+        $degisti = $false
         if ($yeni) {
             $ayar.dns = $yeni
-            Update-HizmetKomutu $ayar
+            try {
+                Update-HizmetKomutu $ayar
+                $degisti = $true
+            } catch {
+                # Geri alma hizmeti yanıt vermeyen eski DNS ile yeniden başlatmış olabilir;
+                # o durumda bilgisayarın tüm ad çözümlemesi çöker. Aşağıda hizmet durdurulur.
+                Yaz "Yeni DNS uygulanamadı: $($_.Exception.Message)"
+            }
+        }
+        if ($degisti) {
             $durum.durduruldu = $null
             $durum.durdurmaNedeni = $null
             Set-BekciDegisikligi $durum "DNS değiştirildi: $($yeni.Ad)"
@@ -3265,11 +3297,50 @@ function Invoke-Bekci {
     & $kaydet
 }
 
+function New-KilitGuvenligi {
+    # Yalnızca SYSTEM ve Administrators. Program Files'tan devralınan "Users: Read" ile standart
+    # bir kullanıcı dosyayı açık tutup bekçiyi ve yönetici komutlarını kalıcı olarak engelleyebilirdi.
+    $guvenlik = New-Object Security.AccessControl.FileSecurity
+    $guvenlik.SetAccessRuleProtection($true, $false)
+    foreach ($sid in 'S-1-5-18', 'S-1-5-32-544') {
+        $kimlik = New-Object Security.Principal.SecurityIdentifier($sid)
+        $guvenlik.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($kimlik, 'FullControl', 'Allow')))
+    }
+    return $guvenlik
+}
+
+function Open-KilitDosyasi([string]$Yol) {
+    # PowerShell 7'de FileSecurity alan FileStream kurucusu yok; araç Windows PowerShell 5.1 içindir.
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        return [IO.File]::Open($Yol, 'OpenOrCreate', 'ReadWrite', 'None')
+    }
+    $guvenlik = New-KilitGuvenligi
+    if (-not [IO.File]::Exists($Yol)) {
+        try {
+            # İzinler oluşturma anında verilir; standart kullanıcının araya girebileceği an kalmaz.
+            return New-Object IO.FileStream($Yol, [IO.FileMode]::CreateNew,
+                [Security.AccessControl.FileSystemRights]'Read, Write', [IO.FileShare]::None, 4096,
+                [IO.FileOptions]::None, $guvenlik)
+        } catch [IO.IOException] {
+            if ([IO.File]::Exists($Yol) -eq $false) { throw }
+        } catch [Management.Automation.MethodInvocationException] {
+            if ([IO.File]::Exists($Yol) -eq $false) { throw }
+        }
+    }
+    # Önceki sürümlerin oluşturduğu dosya; WRITE_DAC paylaşım kilidine takılmaz.
+    try {
+        [IO.File]::SetAccessControl($Yol, $guvenlik)
+    } catch {
+        Write-Verbose "Kilit dosyası izinleri güncellenemedi: $($_.Exception.Message)"
+    }
+    return [IO.File]::Open($Yol, 'Open', 'ReadWrite', 'None')
+}
+
 function Invoke-KilitliIslem([scriptblock]$Islem, [switch]$Bekci) {
     # Kilit kurulum dizininin dışında kalır; kaldırma işlemi de aynı kilidi tutar.
     $yol = $Script:KurulumDizini + '.lock'
     try {
-        $kilit = [IO.File]::Open($yol, 'OpenOrCreate', 'ReadWrite', 'None')
+        $kilit = Open-KilitDosyasi $yol
     } catch [IO.IOException] {
         $kod = $_.Exception.GetBaseException().HResult -band 0xFFFF
         if ($kod -notin 32, 33) { throw }
@@ -3289,6 +3360,14 @@ function Invoke-KilitliIslem([scriptblock]$Islem, [switch]$Bekci) {
             }
         }
     }
+}
+
+function Confirm-Islem([string]$Aciklama) {
+    Uyari $Aciklama
+    $yanit = Read-Host 'Devam etmek için E yazın'
+    if (([string]$yanit).Trim() -in 'E', 'e', 'evet', 'Evet', 'EVET') { return $true }
+    Yaz '  Vazgeçildi; değişiklik yapılmadı.'
+    return $false
 }
 
 function Show-HizMenu {
@@ -3386,8 +3465,16 @@ function Show-Menu {
                 '3' { Invoke-Durum }
                 '4' { Invoke-Doktor }
                 '5' { Invoke-KilitliIslem { Invoke-ListeGuncelle } }
-                '6' { Invoke-KilitliIslem { Invoke-Kaldir } }
-                '7' { Invoke-KilitliIslem { Invoke-Kaldir -Eski } }
+                '6' {
+                    if (Confirm-Islem 'GoodbyeDPI-TR, bekçi görevi ve ayarları kaldırılacak.') {
+                        Invoke-KilitliIslem { Invoke-Kaldir }
+                    }
+                }
+                '7' {
+                    if (Confirm-Islem 'Eski GoodbyeDPI hizmeti ile birlikte GoodbyeDPI-TR, bekçi görevi ve ayarları da kaldırılacak.') {
+                        Invoke-KilitliIslem { Invoke-Kaldir -Eski }
+                    }
+                }
                 '8' {
                     $sure = Read-Host 'Kaç dakika? (boş: süresiz, 5-1440)'
                     $dakikaSecimi = 0
@@ -3480,6 +3567,12 @@ function Main {
         }
     }
 
+    if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+        # WOW64 altında Program Files ve System32 yönlendirilir; kurulum 64 bit bekçinin
+        # bakmadığı "Program Files (x86)" klasörüne gider.
+        Hata '32 bit PowerShell desteklenmiyor. GoodbyeDPI-TR.cmd dosyasını kullanın veya 64 bit PowerShell açın.'
+        exit 1
+    }
     if (($Komut -notin @('test', 'rapor', 'hiz', 'alan-listele', 'kategori-listele') -or ($Komut -eq 'hiz' -and $AB)) -and -not (Test-Yonetici)) {
         Hata 'Bu araç yönetici olarak çalıştırılmalı (GoodbyeDPI-TR.cmd dosyasını kullanın).'
         exit 1

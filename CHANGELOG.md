@@ -5,6 +5,7 @@ Bu dosya GoodbyeDPI-TR sürüm değişikliklerini özetler.
 ## [Unreleased] (v1.2.0 aday değişiklikleri — VM sürüm kapısı bekleniyor)
 
 ### Added
+- `alan-ekle` / `alan-sil` yapıştırılan adresleri (`https://www.ornek.com/yol?x=1`) ve Türkçe karakterli alan adlarını (punycode) kabul eder.
 - Süreli duraklatma: `duraklat -Dakika N` (5–1440) veya menü **8**'de süre. Bitiş zamanı `veri/duraklatma.json` içinde tutulur; süre dolunca bekçi hizmeti `devam` ile açar ve değişikliği kaydeder. `durum` / `durum -Json` (`DuraklatmaBitisi`) bitişi gösterir. Süresiz `duraklat` ve başarılı `devam` kaydı siler; bozuk veya 24 saatten uzak kayıt yok sayılır ve duraklatma süresiz kalır.
 - `geri-al` (menüde 13): profil, DNS veya kapsam her değiştiğinde önceki ayar `veri/ayar-gecmisi.json` içinde tutulur (son 5). `geri-al` bunu mevcut hedef ve listeleri koruyarak, hizmet geri yüklemeli `Update-HizmetKomutu` ile uygular; bekçinin veya `bul`'un değişikliğini geri almayı sağlar.
 - Yeni sürüm denetimi sonucu kullanıcı klasöründe önbelleğe alınır (`surum-denetimi.json`; başarılı denetim 24 saat, başarısız 6 saat). İnternet yokken menü artık her açılışta 5 saniye beklemez; `kaldir -Temizle` bu dosyayı da siler.
@@ -43,6 +44,12 @@ Bu dosya GoodbyeDPI-TR sürüm değişikliklerini özetler.
 - Bekçi görevi DNS denetimini üç kez dener, profil/DNS değişmediyse hizmeti gereksiz yeniden başlatmaz ve başarısız liste güncellemesini 1 saat sonra yeniden dener.
 
 ### Security & Reliability
+- Bekçi, yanıt vermeyen DNS yerine yenisini uygulayamazsa hizmeti artık eski (ölü) DNS ile çalışır bırakmaz; durdurur ve `dns` nedeniyle kaydeder. Önceden geri alma tüm bilgisayarın ad çözümlemesini 15 dakikada bir yeniden bozabiliyordu.
+- İşlem kilidi (`GoodbyeDPI-TR.lock`) yalnızca SYSTEM ve Administrators izinleriyle oluşturulur; eski kurulumlardaki dosyanın izinleri ilk kullanımda düzeltilir. Standart kullanıcı dosyayı açık tutarak bekçiyi ve yönetici komutlarını engelleyemez.
+- 32 bit PowerShell'de çalışma reddedilir; `GoodbyeDPI-TR.cmd` 32 bit bir programdan açılınca 64 bit PowerShell'i `Sysnative` ile başlatır. Önceden kurulum `Program Files (x86)` altına gidip bekçi tarafından görülmüyordu.
+- Bekçi, duraklatma başka yoldan bittiyse eski süreli duraklatma kaydını siler; kullanıcının sonradan yaptığı devre dışı bırakma geri alınmaz.
+- Menüde kaldırma (6) ve eski hizmetle birlikte kaldırma (7) açık onay ister; 7'nin GoodbyeDPI-TR'yi de kaldırdığı yazılır.
+- `SECURITY.md`: kurulumun bağlantı (junction) denetimi yaptığı yanlış ifadesi düzeltildi; denetim kaldırmada yapılır.
 - `GoodbyeDPI-TR.cmd` `powershell.exe` ve `net.exe`'yi tam yolla çağırır.
 - `hiz -Indirme` yönlendirmeler dahil yalnızca HTTPS kullanır (`--proto =https --proto-redir =https`).
 

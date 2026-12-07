@@ -729,8 +729,10 @@ Describe 'Güvenlik sertleştirmeleri' {
         ConvertTo-AlanAdi 'https://www.Discord.com/channels/1?x=2#y' | Should Be 'discord.com'
         ConvertTo-AlanAdi '  http://kullanici@ornek.com.tr:8443/yol  ' | Should Be 'ornek.com.tr'
         ConvertTo-AlanAdi 'ornek.com.' | Should Be 'ornek.com'
-        ConvertTo-AlanAdi 'çiçek.com.tr' | Should Be 'xn--iek-1lab.com.tr'
-        Test-AlanAdi (ConvertTo-AlanAdi 'https://ŞEHİR.com/') | Should Be $true
+        # Test dosyası BOM'suz; Windows PowerShell 5.1 onu Windows-1252 okur. Türkçe harf kod noktasıyla verilir.
+        $c = [string][char]0x00E7
+        ConvertTo-AlanAdi ($c + 'i' + $c + 'ek.com.tr') | Should Be 'xn--iek-1lab.com.tr'
+        Test-AlanAdi (ConvertTo-AlanAdi ('https://' + [char]0x015E + 'EH' + [char]0x0130 + 'R.com/')) | Should Be $true
         Test-AlanAdi (ConvertTo-AlanAdi 'javascript:alert(1)') | Should Be $false
     }
     It 'bekçi yeni DNS uygulanamazsa hizmeti ölü DNS ile çalışır bırakmaz' {

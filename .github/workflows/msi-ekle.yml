@@ -1,10 +1,11 @@
 name: Yayımlanmış sürüme MSI ekle
 
 # MSI paketlemesi gelmeden önce yayımlanmış bir sürüme (ör. v1.1.1) Lantern'ın kurduğu MSI'ı
-# ekler. Yönetici betikleri etiketin kendisinden, paketleme bugünkü main'den alınır; betiklere
-# dokunulmaz, VM'de doğrulanmış sürüm olduğu gibi paketlenir. MSI CI'da kurulup kaldırıldıktan
-# sonra goodbyedpi-tr-<sürüm>-windows-x64.msi ve SHA256SUMS.txt (MSI + ZIP) eklenir. Var olan
-# bir dosyanın üzerine yazılmaz.
+# ekler. Yönetici betikleri o sürümün yayımlanmış ZIP'inden (GitHub'ın SHA-256 özetiyle
+# doğrulanarak), paketleme bugünkü main'den alınır: MSI, VM'de doğrulanıp yayımlanmış
+# dosyaların aynısını taşır. MSI CI'da kurulup kaldırıldıktan sonra
+# goodbyedpi-tr-<sürüm>-windows-x64.msi ve SHA256SUMS.txt (MSI + ZIP) eklenir. Var olan bir
+# dosyanın üzerine yazılmaz.
 on:
   workflow_dispatch:
     inputs:
@@ -32,23 +33,45 @@ jobs:
         with:
           persist-credentials: false
           ref: main
-          fetch-depth: 0
-      - name: Etiketi ve sürümü doğrula
+      - name: Yayimlanmis ZIP'i indir ve dogrula
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ($env:ETIKET -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "Geçersiz etiket: $env:ETIKET" }
-          git merge-base --is-ancestor "refs/tags/$env:ETIKET" origin/main
-          if ($LASTEXITCODE -ne 0) { throw "$env:ETIKET main dalında değil." }
+          if ($env:ETIKET -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "Gecersiz etiket: $env:ETIKET" }
           $surum = gh release view $env:ETIKET --repo $env:GITHUB_REPOSITORY --json isDraft,isPrerelease,assets | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or $surum.isDraft -or $surum.isPrerelease) { throw "$env:ETIKET yayımlanmış bir sürüm değil." }
+          if ($LASTEXITCODE -ne 0 -or $surum.isDraft -or $surum.isPrerelease) { throw "$env:ETIKET yayimlanmis bir surum degil." }
           $msi = "goodbyedpi-tr-$($env:ETIKET.Substring(1))-windows-x64.msi"
           foreach ($ad in @($msi, 'SHA256SUMS.txt')) {
-            if ($surum.assets.name -contains $ad) { throw "$env:ETIKET zaten $ad içeriyor; üzerine yazılmaz." }
+            if ($surum.assets.name -contains $ad) { throw "$env:ETIKET zaten $ad iceriyor; uzerine yazilmaz." }
           }
-          git worktree add --detach kaynak "refs/tags/$env:ETIKET"
+          $zip = "GoodbyeDPI-TR-$env:ETIKET.zip"
+          $ozet = ($surum.assets | Where-Object { $_.name -eq $zip }).digest
+          if ($ozet -notmatch '^sha256:[0-9a-f]{64}$') { throw "$zip icin GitHub SHA-256 ozeti yok." }
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\yayin" | Out-Null
+          gh release download $env:ETIKET --repo $env:GITHUB_REPOSITORY --pattern $zip --dir "$env:RUNNER_TEMP\yayin"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $yol = Join-Path "$env:RUNNER_TEMP\yayin" $zip
+          if ('sha256:' + (Get-FileHash $yol -Algorithm SHA256).Hash.ToLowerInvariant() -ne $ozet) { throw "$zip GitHub ozetiyle uyusmuyor." }
+          # Eski ZIP'ler yol ayiraci olarak \ kullanir; girdiler tek tek, klasor disina cikmadan acilir.
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $kok = "GoodbyeDPI-TR-$env:ETIKET/"
+          $hedef = [IO.Path]::GetFullPath("$env:RUNNER_TEMP\kaynak")
+          $arsiv = [IO.Compression.ZipFile]::OpenRead($yol)
+          try {
+            foreach ($girdi in $arsiv.Entries) {
+              $ad = $girdi.FullName.Replace('\', '/')
+              if (-not $ad.StartsWith($kok)) { throw "Beklenmeyen ZIP girdisi: $ad" }
+              if ($ad.EndsWith('/')) { continue }
+              $cikis = [IO.Path]::GetFullPath((Join-Path $hedef $ad.Substring($kok.Length)))
+              if (-not $cikis.StartsWith($hedef + '\')) { throw "ZIP girdisi klasor disina cikiyor: $ad" }
+              New-Item -ItemType Directory -Force (Split-Path $cikis) | Out-Null
+              [IO.Compression.ZipFileExtensions]::ExtractToFile($girdi, $cikis)
+            }
+          } finally {
+            $arsiv.Dispose()
+          }
+          Get-ChildItem -Recurse -File $hedef | ForEach-Object FullName
       - name: WiX 5
         shell: powershell
         run: |
@@ -60,14 +83,14 @@ jobs:
       - name: MSI derle
         shell: powershell
         run: |
-          & ./scripts/build-msi.ps1 -Version $env:ETIKET.Substring(1) -KaynakDizini ./kaynak -OutputDirectory "$env:RUNNER_TEMP\msi"
+          & ./scripts/build-msi.ps1 -Version $env:ETIKET.Substring(1) -KaynakDizini "$env:RUNNER_TEMP\kaynak" -OutputDirectory "$env:RUNNER_TEMP\msi"
       - name: Kur ve kaldır
         shell: powershell
         run: |
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\msi-gunluk" | Out-Null
           $surum = $env:ETIKET.Substring(1)
           & ./scripts/test-msi.ps1 -Msi "$env:RUNNER_TEMP\msi\goodbyedpi-tr-$surum-windows-x64.msi" -Version $surum `
-            -KaynakDizini ./kaynak -GunlukDizini "$env:RUNNER_TEMP\msi-gunluk"
+            -KaynakDizini "$env:RUNNER_TEMP\kaynak" -GunlukDizini "$env:RUNNER_TEMP\msi-gunluk"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -80,10 +103,7 @@ jobs:
         run: |
           Set-Location "$env:RUNNER_TEMP\msi"
           $zip = "GoodbyeDPI-TR-$env:ETIKET.zip"
-          gh release download $env:ETIKET --repo $env:GITHUB_REPOSITORY --pattern $zip --pattern "$zip.sha256"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $beklenen = ((Get-Content "$zip.sha256" -Raw).Trim() -split '\s+')[0]
-          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $beklenen) { throw "$zip kendi .sha256 dosyasıyla uyuşmuyor." }
+          Copy-Item (Join-Path "$env:RUNNER_TEMP\yayin" $zip) .
           $msi = "goodbyedpi-tr-$($env:ETIKET.Substring(1))-windows-x64.msi"
           $satirlar = foreach ($dosya in @($msi, $zip)) {
             "$((Get-FileHash $dosya -Algorithm SHA256).Hash.ToLowerInvariant())  $dosya"

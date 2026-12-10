@@ -1,0 +1,94 @@
+name: Yayımlanmış sürüme MSI ekle
+
+# MSI paketlemesi gelmeden önce yayımlanmış bir sürüme (ör. v1.1.1) Lantern'ın kurduğu MSI'ı
+# ekler. Yönetici betikleri etiketin kendisinden, paketleme bugünkü main'den alınır; betiklere
+# dokunulmaz, VM'de doğrulanmış sürüm olduğu gibi paketlenir. MSI CI'da kurulup kaldırıldıktan
+# sonra goodbyedpi-tr-<sürüm>-windows-x64.msi ve SHA256SUMS.txt (MSI + ZIP) eklenir. Var olan
+# bir dosyanın üzerine yazılmaz.
+on:
+  workflow_dispatch:
+    inputs:
+      etiket:
+        description: 'Yayımlanmış sürüm etiketi (ör. v1.1.1)'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: msi-ekle-${{ inputs.etiket }}
+  cancel-in-progress: false
+
+jobs:
+  msi:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      ETIKET: ${{ inputs.etiket }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: main
+          fetch-depth: 0
+      - name: Etiketi ve sürümü doğrula
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:ETIKET -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "Geçersiz etiket: $env:ETIKET" }
+          git merge-base --is-ancestor "refs/tags/$env:ETIKET" origin/main
+          if ($LASTEXITCODE -ne 0) { throw "$env:ETIKET main dalında değil." }
+          $surum = gh release view $env:ETIKET --repo $env:GITHUB_REPOSITORY --json isDraft,isPrerelease,assets | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $surum.isDraft -or $surum.isPrerelease) { throw "$env:ETIKET yayımlanmış bir sürüm değil." }
+          $msi = "goodbyedpi-tr-$($env:ETIKET.Substring(1))-windows-x64.msi"
+          foreach ($ad in @($msi, 'SHA256SUMS.txt')) {
+            if ($surum.assets.name -contains $ad) { throw "$env:ETIKET zaten $ad içeriyor; üzerine yazılmaz." }
+          }
+          git worktree add --detach kaynak "refs/tags/$env:ETIKET"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: WiX 5
+        shell: powershell
+        run: |
+          dotnet tool install wix --version 5.0.2 --tool-path "$env:RUNNER_TEMP\wix"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP\wix\wix.exe" extension add -g WixToolset.Util.wixext/5.0.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$env:RUNNER_TEMP\wix" | Out-File -Append -Encoding ascii $env:GITHUB_PATH
+      - name: MSI derle
+        shell: powershell
+        run: |
+          & ./scripts/build-msi.ps1 -Version $env:ETIKET.Substring(1) -KaynakDizini ./kaynak -OutputDirectory "$env:RUNNER_TEMP\msi"
+      - name: Kur ve kaldır
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\msi-gunluk" | Out-Null
+          $surum = $env:ETIKET.Substring(1)
+          & ./scripts/test-msi.ps1 -Msi "$env:RUNNER_TEMP\msi\goodbyedpi-tr-$surum-windows-x64.msi" -Version $surum `
+            -KaynakDizini ./kaynak -GunlukDizini "$env:RUNNER_TEMP\msi-gunluk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: msi-gunlukleri
+          path: ${{ runner.temp }}/msi-gunluk
+      - name: Sürüme ekle
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Set-Location "$env:RUNNER_TEMP\msi"
+          $zip = "GoodbyeDPI-TR-$env:ETIKET.zip"
+          gh release download $env:ETIKET --repo $env:GITHUB_REPOSITORY --pattern $zip --pattern "$zip.sha256"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $beklenen = ((Get-Content "$zip.sha256" -Raw).Trim() -split '\s+')[0]
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $beklenen) { throw "$zip kendi .sha256 dosyasıyla uyuşmuyor." }
+          $msi = "goodbyedpi-tr-$($env:ETIKET.Substring(1))-windows-x64.msi"
+          $satirlar = foreach ($dosya in @($msi, $zip)) {
+            "$((Get-FileHash $dosya -Algorithm SHA256).Hash.ToLowerInvariant())  $dosya"
+          }
+          [IO.File]::WriteAllText((Join-Path (Get-Location) 'SHA256SUMS.txt'), (($satirlar -join "`n") + "`n"), [Text.Encoding]::ASCII)
+          Get-Content SHA256SUMS.txt
+          gh release upload $env:ETIKET $msi SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

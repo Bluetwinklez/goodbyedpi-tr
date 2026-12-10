@@ -27,6 +27,10 @@ After installation, the tool lives under `C:\Program Files\GoodbyeDPI-TR` with S
 
 ---
 
+### With Lantern (MSI)
+
+GoodbyeDPI-TR is also in the [Lantern](https://github.com/Bluetwinklez/lantern) catalog. Lantern installs each release's `goodbyedpi-tr-X.Y.Z-windows-x64.msi` after checking it against `SHA256SUMS.txt`. The MSI only places the manager under `C:\Program Files\Bluetwinklez\GoodbyeDPI-TR` with a *GoodbyeDPI-TR Yöneticisi* Start Menu shortcut; it does not install the service. Open the menu and choose **1)** to install as usual. The package carries the official GoodbyeDPI zip unchanged, so installation does not download it (its SHA-256 is still verified). Uninstalling the package also runs `kaldir`: the service, the watchdog and `C:\Program Files\GoodbyeDPI-TR` are removed.
+
 ## Commands
 
 Command names remain Turkish. Most read-only commands work without elevation.

@@ -2475,6 +2475,7 @@ Describe 'Windows PowerShell 5.1 kodlama uyumluluğu' {
     # Bu yüzden ASCII dışı karakter içeren her .ps1 UTF-8 BOM ile başlamalıdır.
     It '<Ad> ASCII dışı karakter içeriyorsa UTF-8 BOM ile başlar' -TestCases @(
         @{ Ad = 'gdpi-tr.ps1' }, @{ Ad = 'scripts\vm-verify.ps1' }, @{ Ad = 'scripts\package-release.ps1' },
+        @{ Ad = 'scripts\build-msi.ps1' }, @{ Ad = 'scripts\test-msi.ps1' },
         @{ Ad = 'tests\gdpi-tr.Tests.ps1' }, @{ Ad = 'tests\vm-verify.Tests.ps1' }
     ) {
         param($Ad)
@@ -2485,7 +2486,8 @@ Describe 'Windows PowerShell 5.1 kodlama uyumluluğu' {
     }
     # BOM kaldırılırsa da betikler ANSI okumayla ayrışabilmeli (ikinci savunma hattı).
     It '<Ad> ANSI (1252) olarak okunduğunda da ayrışır' -TestCases @(
-        @{ Ad = 'gdpi-tr.ps1' }, @{ Ad = 'scripts\vm-verify.ps1' }, @{ Ad = 'scripts\package-release.ps1' }
+        @{ Ad = 'gdpi-tr.ps1' }, @{ Ad = 'scripts\vm-verify.ps1' }, @{ Ad = 'scripts\package-release.ps1' },
+        @{ Ad = 'scripts\build-msi.ps1' }, @{ Ad = 'scripts\test-msi.ps1' }
     ) {
         param($Ad)
         if ($PSVersionTable.PSEdition -eq 'Core') {
@@ -3047,5 +3049,54 @@ Describe 'alan-sil www. satırları' {
         } finally {
             $Script:KurulumDizini = $eski
         }
+    }
+}
+
+Describe 'MSI paketindeki resmi zip' {
+    BeforeEach {
+        $script:EskiKaynak = $Script:KaynakDizini
+        $script:EskiVeri = $Script:VeriDizini
+        $script:EskiSha = $Script:Paket.Sha256
+        $kok = Join-Path $TestDrive ('paket-' + [Guid]::NewGuid().ToString('N'))
+        $Script:KaynakDizini = Join-Path $kok 'kaynak'
+        $Script:VeriDizini = Join-Path $kok 'veri'
+        $ic = Join-Path $kok ('zip\' + $Script:Paket.Klasor + '\x86_64')
+        New-Item -ItemType Directory -Force -Path $ic, (Join-Path $Script:KaynakDizini 'paket') | Out-Null
+        Set-Content -LiteralPath (Join-Path $ic 'goodbyedpi.exe') -Value 'deneme'
+        $script:PaketZip = Join-Path $Script:KaynakDizini ('paket\' + $Script:Paket.Klasor + '.zip')
+        Compress-Archive -LiteralPath (Join-Path $kok ('zip\' + $Script:Paket.Klasor)) -DestinationPath $script:PaketZip
+        $Script:Paket.Sha256 = (Get-FileHash -LiteralPath $script:PaketZip -Algorithm SHA256).Hash
+    }
+    AfterEach {
+        $Script:KaynakDizini = $script:EskiKaynak
+        $Script:VeriDizini = $script:EskiVeri
+        $Script:Paket.Sha256 = $script:EskiSha
+    }
+
+    It 'hash''i sabitle aynı olan paket zip''ini verir' {
+        Get-PaketZipi | Should Be $script:PaketZip
+    }
+
+    It 'hash''i tutmayan paket zip''ini kullanmaz' {
+        Mock Uyari { }
+        $Script:Paket.Sha256 = '0' * 64
+        Get-PaketZipi | Should BeNullOrEmpty
+        Assert-MockCalled Uyari -Times 1 -Exactly -Scope It
+    }
+
+    It 'paket klasörü yoksa hiçbir şey vermez' {
+        Remove-Item -LiteralPath $script:PaketZip -Force
+        Get-PaketZipi | Should BeNullOrEmpty
+    }
+
+    It 'Get-Ikililer paketteki zip''i indirmeden açar' {
+        Mock Get-Mimari { 'x86_64' }
+        Mock Invoke-WebRequest { throw 'Paket varken indirilmemeli.' }
+        $script:HashCagrisi = 0
+        Mock Test-IkiliHashleri { $script:HashCagrisi++; $script:HashCagrisi -gt 1 }
+        $bin = Get-Ikililer
+        $bin | Should Be (Join-Path $Script:VeriDizini ('onbellek\' + $Script:Paket.Klasor + '\x86_64'))
+        Test-Path -LiteralPath (Join-Path $bin 'goodbyedpi.exe') | Should Be $true
+        Assert-MockCalled Invoke-WebRequest -Times 0 -Exactly -Scope It
     }
 }

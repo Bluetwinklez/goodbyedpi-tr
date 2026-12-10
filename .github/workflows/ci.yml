@@ -34,6 +34,8 @@ jobs:
             Invoke-ScriptAnalyzer -Path ./gdpi-tr.ps1 -Settings ./.PSScriptAnalyzerSettings.psd1
             Invoke-ScriptAnalyzer -Path ./scripts/package-release.ps1 -Settings ./.PSScriptAnalyzerSettings.psd1
             Invoke-ScriptAnalyzer -Path ./scripts/vm-verify.ps1 -Settings ./.PSScriptAnalyzerSettings.psd1
+            Invoke-ScriptAnalyzer -Path ./scripts/build-msi.ps1 -Settings ./.PSScriptAnalyzerSettings.psd1
+            Invoke-ScriptAnalyzer -Path ./scripts/test-msi.ps1 -Settings ./.PSScriptAnalyzerSettings.psd1
           ) | Where-Object { $_ }
           $s | Format-Table -AutoSize
           if ($s) { exit 1 }
@@ -58,8 +60,45 @@ jobs:
             if (!(Test-Path (Join-Path $extract "GoodbyeDPI-TR-v0.0.0/$file"))) { throw "Missing ZIP entry: $file" }
           }
 
+  msi:
+    # Lantern'ın kurduğu MSI: derlenir, kurulur, yükseltilir ve kaldırılır. Hizmet kurulmaz,
+    # WinDivert yüklenmez; yalnızca paketin dosyaları, kısayolu ve kayıtları denetlenir.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: WiX 5
+        shell: powershell
+        run: |
+          dotnet tool install wix --version 5.0.2 --tool-path "$env:RUNNER_TEMP\wix"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP\wix\wix.exe" extension add -g WixToolset.Util.wixext/5.0.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$env:RUNNER_TEMP\wix" | Out-File -Append -Encoding ascii $env:GITHUB_PATH
+      - name: MSI derle (iki deneme sürümü)
+        shell: powershell
+        run: |
+          foreach ($v in '0.0.1', '0.0.2') {
+            & ./scripts/build-msi.ps1 -Version $v -SurumDenetimiYok -OutputDirectory "$env:RUNNER_TEMP\msi-$v"
+          }
+          Get-Content "$env:RUNNER_TEMP\msi-0.0.2\SHA256SUMS.txt"
+      - name: Kur, yükselt, kaldır
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\msi-gunluk" | Out-Null
+          & ./scripts/test-msi.ps1 -Msi "$env:RUNNER_TEMP\msi-0.0.1\goodbyedpi-tr-0.0.1-windows-x64.msi" -Version 0.0.1 `
+            -YeniMsi "$env:RUNNER_TEMP\msi-0.0.2\goodbyedpi-tr-0.0.2-windows-x64.msi" -YeniVersion 0.0.2 `
+            -GunlukDizini "$env:RUNNER_TEMP\msi-gunluk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: msi-gunlukleri
+          path: ${{ runner.temp }}/msi-gunluk
+
   release:
-    needs: test
+    needs: [test, msi]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     timeout-minutes: 30
@@ -103,6 +142,14 @@ jobs:
           if ($metin -notmatch "(?m)^Karar:[ \t]*$gecti[ \t]*\r?$") { throw "$kanit: 'Karar: GECTI' line missing." }
           if ($metin -notmatch "(?m)^$($surumEtiketi):[ \t]*$([regex]::Escape($surum))[ \t]*\r?$") { throw "$kanit: version line is not $surum." }
           if ($metin -match '- \[ \]') { throw "$kanit içinde işaretlenmemiş madde var." }
+      - name: WiX 5
+        shell: powershell
+        run: |
+          dotnet tool install wix --version 5.0.2 --tool-path "$env:RUNNER_TEMP\wix"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP\wix\wix.exe" extension add -g WixToolset.Util.wixext/5.0.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$env:RUNNER_TEMP\wix" | Out-File -Append -Encoding ascii $env:GITHUB_PATH
       - name: Paketle ve yayınla
         shell: powershell
         env:
@@ -110,4 +157,12 @@ jobs:
         run: |
           & ./scripts/package-release.ps1 -Version $env:GITHUB_REF_NAME -OutputDirectory '.' | Out-Null
           $ad = "GoodbyeDPI-TR-$env:GITHUB_REF_NAME"
-          gh release create $env:GITHUB_REF_NAME "$ad.zip" "$ad.zip.sha256" --title "GoodbyeDPI-TR $env:GITHUB_REF_NAME" --generate-notes
+          # Lantern'ın kurduğu MSI ve sha256sum biçiminde SHA256SUMS.txt (MSI + ZIP).
+          $surum = $env:GITHUB_REF_NAME -replace '^v', ''
+          & ./scripts/build-msi.ps1 -Version $surum -OutputDirectory '.' | Out-Null
+          $msi = "goodbyedpi-tr-$surum-windows-x64.msi"
+          $satirlar = foreach ($dosya in @($msi, "$ad.zip")) {
+            "$((Get-FileHash $dosya -Algorithm SHA256).Hash.ToLowerInvariant())  $dosya"
+          }
+          [IO.File]::WriteAllText((Join-Path (Get-Location) 'SHA256SUMS.txt'), (($satirlar -join "`n") + "`n"), [Text.Encoding]::ASCII)
+          gh release create $env:GITHUB_REF_NAME "$ad.zip" "$ad.zip.sha256" $msi SHA256SUMS.txt --title "GoodbyeDPI-TR $env:GITHUB_REF_NAME" --generate-notes

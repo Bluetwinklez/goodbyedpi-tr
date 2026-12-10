@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  GoodbyeDPI-TR Windows Installer paketi (WiX Toolset 5). scripts/build-msi.ps1 derler:
+
+    .\scripts\build-msi.ps1 -Version 1.2.3
+
+  Paket yalnızca yöneticiyi (gdpi-tr.ps1, GoodbyeDPI-TR.cmd, listeler) ve resmi
+  GoodbyeDPI sürümünün değiştirilmemiş zip'ini Program Files\Bluetwinklez\GoodbyeDPI-TR
+  altına koyar. Hizmet, sürücü ve bekçi görevi kurulmaz: kullanıcı menüden "kur" seçince
+  gdpi-tr.ps1 kendini her zamanki gibi Program Files\GoodbyeDPI-TR altına kurar. Bu iki
+  klasör ayrı tutulur ki MSI'ın dosyaları ile hizmetin dosyaları birbirini ezmesin.
+
+  Lantern paketi şöyle çalıştırır:
+    msiexec /i PAKET /passive /norestart /l*v GUNLUK ALLUSERS=1
+  ve uygulamayı kaldırma kaydının InstallLocation'ındaki goodbyedpi-tr.exe ile açar.
+
+  Kaldırırken (güncelleme değilken) önce "gdpi-tr.ps1 kaldir" çalışır: hizmet, bekçi
+  görevi ve Program Files\GoodbyeDPI-TR de gider. Bu adım başarısız olsa bile paket kaldırılır.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+
+  <?ifndef UpgradeCode ?>
+    <!-- Hiç değişmez: Windows güncellemeyi yeni programdan bununla ayırır. -->
+    <?define UpgradeCode = "{4E1B7C52-6A0D-4F3B-9C8E-2D5A71B3E9F4}" ?>
+  <?endif?>
+
+  <Package
+    Name="GoodbyeDPI-TR"
+    Manufacturer="Bluetwinklez"
+    Version="$(Version)"
+    UpgradeCode="$(UpgradeCode)"
+    Scope="perMachine"
+    Language="1055"
+    Codepage="1254">
+    <SummaryInformation Description="GoodbyeDPI-TR" Comments="GoodbyeDPI için Türkiye odaklı kurulum ve hizmet yöneticisi" />
+
+    <!--
+      Yeni sürüm önce kurulur, eski sonra kaldırılır: kullanıcının değiştirdiği kullanici.txt
+      böylece güncellemede silinmez (önce kaldırmak onu da götürürdü).
+    -->
+    <MajorUpgrade
+      Schedule="afterInstallExecute"
+      AllowSameVersionUpgrades="yes"
+      DowngradeErrorMessage="[ProductName] programının daha yeni bir sürümü zaten kurulu." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Property Id="WINDOWSBUILD">
+      <RegistrySearch Id="WindowsBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+        Name="CurrentBuildNumber" Type="raw" />
+    </Property>
+    <Launch Condition="Installed OR NOT WINDOWSBUILD OR WINDOWSBUILD &gt;= 10240"
+      Message="[ProductName] Windows 10 veya daha yenisini gerektirir." />
+
+    <Icon Id="simge.ico" SourceFile="$(Icon)" />
+    <Property Id="ARPPRODUCTICON" Value="simge.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Bluetwinklez/goodbyedpi-tr" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/Bluetwinklez/goodbyedpi-tr/issues" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/Bluetwinklez/goodbyedpi-tr/releases" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+    <!-- Lantern exe'yi bu kayıttan bulur. -->
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="Uretici" Name="Bluetwinklez">
+        <Directory Id="INSTALLFOLDER" Name="GoodbyeDPI-TR">
+          <Directory Id="ListeDizini" Name="listeler" />
+          <Directory Id="PaketDizini" Name="paket" />
+          <Directory Id="LisansDizini" Name="lisanslar">
+            <Directory Id="GdpiLisansDizini" Name="goodbyedpi" />
+          </Directory>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <ComponentGroup Id="Yonetici" Directory="INSTALLFOLDER">
+      <Component>
+        <File Id="BaslaticiExe" Source="$(Payload)\goodbyedpi-tr.exe" KeyPath="yes" />
+      </Component>
+      <Component>
+        <File Id="GdpiPs1" Source="$(Payload)\gdpi-tr.ps1" KeyPath="yes" />
+      </Component>
+      <Component>
+        <File Id="GdpiCmd" Source="$(Payload)\GoodbyeDPI-TR.cmd" KeyPath="yes" />
+      </Component>
+      <Component>
+        <File Id="Readme" Source="$(Payload)\README.md" KeyPath="yes" />
+      </Component>
+      <!-- Eski etiketlerde (ör. v1.1.1) bu iki belge yoktu. -->
+      <?if $(ReadmeTr) = 1 ?>
+      <Component>
+        <File Id="ReadmeTr" Source="$(Payload)\README.tr.md" KeyPath="yes" />
+      </Component>
+      <?endif?>
+      <?if $(Security) = 1 ?>
+      <Component>
+        <File Id="Security" Source="$(Payload)\SECURITY.md" KeyPath="yes" />
+      </Component>
+      <?endif?>
+      <Component>
+        <File Id="License" Source="$(Payload)\LICENSE" KeyPath="yes" />
+      </Component>
+      <Component>
+        <File Id="UcuncuTaraf" Source="$(Payload)\UCUNCU-TARAF.md" KeyPath="yes" />
+      </Component>
+      <Component Directory="ListeDizini">
+        <File Id="TurkiyeListesi" Source="$(Payload)\listeler\turkiye.txt" KeyPath="yes" />
+      </Component>
+      <!-- Kullanıcının düzenlediği liste: güncellemede değiştirilmişse korunur. -->
+      <Component Directory="ListeDizini" NeverOverwrite="yes">
+        <File Id="KullaniciListesi" Source="$(Payload)\listeler\kullanici.txt" KeyPath="yes" />
+      </Component>
+      <!-- Resmi ValdikSS/GoodbyeDPI zip'i, bayt bayt aynı. gdpi-tr.ps1 SHA-256'sını doğrulayıp kullanır. -->
+      <Component Directory="PaketDizini">
+        <File Id="GdpiZip" Source="$(Payload)\paket\$(GdpiZipName)" KeyPath="yes" />
+      </Component>
+      <Component Directory="GdpiLisansDizini">
+        <File Id="LisansGoodbyeDpi" Source="$(Payload)\lisanslar\goodbyedpi\LICENSE-goodbyedpi.txt" KeyPath="yes" />
+      </Component>
+      <Component Directory="GdpiLisansDizini">
+        <File Id="LisansWinDivert" Source="$(Payload)\lisanslar\goodbyedpi\LICENSE-windivert.txt" KeyPath="yes" />
+      </Component>
+      <Component Directory="GdpiLisansDizini">
+        <File Id="LisansGetline" Source="$(Payload)\lisanslar\goodbyedpi\LICENSE-getline.txt" KeyPath="yes" />
+      </Component>
+      <Component Directory="GdpiLisansDizini">
+        <File Id="LisansUthash" Source="$(Payload)\lisanslar\goodbyedpi\LICENSE-uthash.txt" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!--
+      gdpi-tr.ps1'in kendi kısayolu "GoodbyeDPI-TR.lnk" adını kullanır ve "kaldir" onu siler;
+      bu kısayol o yüzden farklı adlıdır.
+    -->
+    <ComponentGroup Id="Kisayollar">
+      <Component Id="BaslatMenusu" Directory="ProgramMenuFolder">
+        <Shortcut Id="BaslatMenusuKisayolu" Name="GoodbyeDPI-TR Yöneticisi"
+          Description="GoodbyeDPI-TR menüsünü açar" Target="[#BaslaticiExe]" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKLM" Key="Software\Bluetwinklez\GoodbyeDPI-TR" Name="BaslatMenusu" Type="integer"
+          Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="GoodbyeDPI_TR" Title="GoodbyeDPI-TR" AllowAbsent="no">
+      <ComponentGroupRef Id="Yonetici" />
+      <ComponentGroupRef Id="Kisayollar" />
+    </Feature>
+
+    <!--
+      Gerçek kaldırmada hizmeti, bekçiyi ve Program Files\GoodbyeDPI-TR'yi kaldırır. Güncellemede
+      (UPGRADINGPRODUCTCODE) eski paketin kaldırılması hizmete dokunmaz. SYSTEM olarak, pencere
+      açmadan çalışır; çıktısı MSI günlüğüne yazılır. Başarısız olursa kaldırma sürer.
+    -->
+    <SetProperty Id="HizmetiKaldir"
+      Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#GdpiPs1]&quot; kaldir"
+      Before="HizmetiKaldir" Sequence="execute" Condition='REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE' />
+    <CustomAction Id="HizmetiKaldir" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+      Execute="deferred" Impersonate="no" Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="HizmetiKaldir" Before="RemoveFiles" Condition='REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE' />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

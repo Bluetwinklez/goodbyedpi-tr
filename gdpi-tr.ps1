@@ -1598,6 +1598,17 @@ function Test-IkiliHashleri([string]$Dizin, [string]$Mimari) {
     return $true
 }
 
+function Get-PaketZipi {
+    # Kaynak klasördeki paket\<resmi ad>.zip (MSI kurulumu), yalnızca hash'i sabitle aynıysa.
+    $yol = Join-Path $Script:KaynakDizini ('paket\' + $Script:Paket.Klasor + '.zip')
+    if (-not (Test-Path -LiteralPath $yol -PathType Leaf)) { return $null }
+    if ((Get-FileHash -LiteralPath $yol -Algorithm SHA256).Hash -ne $Script:Paket.Sha256) {
+        Uyari "Paketteki GoodbyeDPI zip'inin hash'i tutmuyor, kullanılmadı: $yol"
+        return $null
+    }
+    return $yol
+}
+
 function Get-Ikililer {
     # Resmi zip'i indirir, zip'in ve içindeki dosyaların hash'ini doğrular, mimariye uygun klasörü döndürür.
     $mimari = Get-Mimari
@@ -1611,6 +1622,14 @@ function Get-Ikililer {
     if (Test-IkiliHashleri $bin $mimari) { return $bin }
 
     $gecerli = (Test-Path $zip) -and ((Get-FileHash $zip -Algorithm SHA256).Hash -eq $Script:Paket.Sha256)
+    if (-not $gecerli) {
+        # MSI kurulumu resmi zip'i değiştirmeden yanında taşır; hash'i tutuyorsa indirmeye gerek yok.
+        $paketteki = Get-PaketZipi
+        if ($paketteki) {
+            Copy-Item -LiteralPath $paketteki -Destination $zip -Force
+            $gecerli = $true
+        }
+    }
     if (-not $gecerli) {
         Yaz '  GoodbyeDPI resmi sürümü indiriliyor...'
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12

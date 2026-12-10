@@ -41,6 +41,10 @@ Kurulum sonrası araç `C:\Program Files\GoodbyeDPI-TR` altında kalır, Başlat
 
 ---
 
+### Lantern ile (MSI)
+
+GoodbyeDPI-TR, [Lantern](https://github.com/Bluetwinklez/lantern) kataloğunda da bulunur. Lantern her sürümün `goodbyedpi-tr-X.Y.Z-windows-x64.msi` paketini `SHA256SUMS.txt` ile doğrulayıp kurar. MSI yalnızca yöneticiyi `C:\Program Files\Bluetwinklez\GoodbyeDPI-TR` altına koyar ve Başlat menüsüne *GoodbyeDPI-TR Yöneticisi* kısayolunu ekler; hizmeti kurmaz. Menüyü açıp **1)** seçeneğiyle kurulumu her zamanki gibi yaparsınız. Paket resmi GoodbyeDPI zip'ini değiştirmeden taşır, bu yüzden kurulum onu indirmez (SHA-256 yine doğrulanır). Paketi kaldırmak `kaldir` komutunu da çalıştırır: hizmet, bekçi ve `C:\Program Files\GoodbyeDPI-TR` gider.
+
 ## Komutlar
 
 ### Kurulum ve Hizmet Yönetimi

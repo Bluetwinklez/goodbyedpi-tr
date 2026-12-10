@@ -53,6 +53,7 @@ Command names remain Turkish. Most read-only commands work without elevation.
 | `.\gdpi-tr.ps1 kaldir` | Admin | Uninstall the service, watchdog, and app files safely |
 | `.\gdpi-tr.ps1 kaldir -Eski` | Admin | Also remove a legacy `GoodbyeDPI` service |
 | `.\gdpi-tr.ps1 kaldir -Temizle` | Admin | Also delete this user's measurement history |
+| `.\gdpi-tr.ps1 guncelle` | Admin | Download the latest release's MSI, check it against `SHA256SUMS.txt` and its MSI identity, install it, then refresh an installed service with `kur` (same settings, connection test and rollback). Menu item **14** |
 | `.\gdpi-tr.ps1 geri-al` | Admin | Return to the previous profile/DNS (undoes a watchdog or `bul` change; run again to go back further) |
 | `.\gdpi-tr.ps1 gunluk [-Son N]` | User | Show the last N watchdog log lines (default 50); stops and rollbacks are highlighted |
 | `.\gdpi-tr.ps1 yedekle [-Dosya yol.json]` | User | Save profile, DNS choice, scope, test targets, custom domains and closed categories to a new file (default: Documents). ISP name and measurements are not included; an existing file is never overwritten |

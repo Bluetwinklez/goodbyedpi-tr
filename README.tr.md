@@ -65,6 +65,7 @@ GoodbyeDPI-TR, [Lantern](https://github.com/Bluetwinklez/lantern) kataloğunda d
 | `.\gdpi-tr.ps1 kaldir` | Yönetici | Hizmeti, bekçi görevini ve uygulama dosyalarını güvenle kaldır |
 | `.\gdpi-tr.ps1 kaldir -Eski` | Yönetici | Eski `GoodbyeDPI` hizmetini de kaldır |
 | `.\gdpi-tr.ps1 kaldir -Temizle` | Yönetici | Bu kullanıcının ölçüm geçmişini de sil |
+| `.\gdpi-tr.ps1 guncelle` | Yönetici | Son sürümün MSI'ını indir, `SHA256SUMS.txt` ve MSI kimliğiyle doğrula, kur; kurulu hizmeti ardından `kur` ile yenile (aynı ayar, bağlantı testi ve geri alma). Menüde **14** |
 | `.\gdpi-tr.ps1 geri-al` | Yönetici | Önceki profil/DNS ayarına dön (bekçi veya `bul` değişikliğini geri alır; tekrar çalıştırınca bir öncekine gider) |
 | `.\gdpi-tr.ps1 gunluk [-Son N]` | Kullanıcı | Bekçi günlüğünün son N satırını göster (varsayılan 50); durdurma ve geri almalar vurgulanır |
 | `.\gdpi-tr.ps1 yedekle [-Dosya yol.json]` | Kullanıcı | Profil, DNS seçimi, kapsam, test hedefleri, özel alan adları ve kapalı kategorileri yeni bir dosyaya yedekler (varsayılan: Belgeler). İSS adı ve ölçümler yedeğe girmez; var olan dosyanın üzerine yazılmaz |

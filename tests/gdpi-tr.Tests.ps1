@@ -3100,3 +3100,98 @@ Describe 'MSI paketindeki resmi zip' {
         Assert-MockCalled Invoke-WebRequest -Times 0 -Exactly -Scope It
     }
 }
+
+Describe 'guncelle (MSI)' {
+    BeforeEach {
+        $script:EskiSurum = $Script:Surum
+        $Script:Surum = '1.1.1'
+        Mock Baslik { }
+        Mock Yaz { }
+        Mock Basari { }
+        Mock Uyari { }
+        $script:MsiIcerik = [Text.Encoding]::ASCII.GetBytes('sahte msi')
+        $sha = [Security.Cryptography.SHA256]::Create()
+        $script:MsiOzet = ([BitConverter]::ToString($sha.ComputeHash($script:MsiIcerik))).Replace('-', '').ToLowerInvariant()
+        $sha.Dispose()
+        $script:Indirilen = @()
+        Mock Invoke-GuncellemeIndirmesi {
+            param($Url, $Hedef, $EnFazlaBayt)
+            $script:Indirilen += $Url
+            if ($Url -like '*/SHA256SUMS.txt') {
+                [IO.File]::WriteAllText($Hedef, "$($script:MsiOzet)  goodbyedpi-tr-1.2.0-windows-x64.msi`n0000000000000000000000000000000000000000000000000000000000000000  GoodbyeDPI-TR-v1.2.0.zip`n")
+            } else {
+                [IO.File]::WriteAllBytes($Hedef, $script:MsiIcerik)
+            }
+        }
+        Mock Test-MsiKimligi { $true }
+        Mock Invoke-Msiexec { 0 }
+    }
+    AfterEach {
+        $Script:Surum = $script:EskiSurum
+    }
+
+    It 'özet dosyasından yalnızca adı tam tutan tek satırı alır' {
+        $a = 'a' * 64; $b = 'B' * 64
+        $metin = "$a  goodbyedpi-tr-1.2.0-windows-x64.msi`r`n$b *diger.msi`n"
+        Get-OzetDegeri $metin 'goodbyedpi-tr-1.2.0-windows-x64.msi' | Should Be $a
+        Get-OzetDegeri $metin 'diger.msi' | Should Be ('b' * 64)
+        Get-OzetDegeri $metin 'goodbyedpi-tr-1.2.0-windows-x64.ms' | Should BeNullOrEmpty
+        Get-OzetDegeri "$a  x.msi`n$b  x.msi" 'x.msi' | Should BeNullOrEmpty
+    }
+
+    It 'paket adreslerini etiketten kurar ve bozuk etiketi reddeder' {
+        $p = Get-GuncellemePaketi 'v1.2.0'
+        $p.Msi | Should Be 'goodbyedpi-tr-1.2.0-windows-x64.msi'
+        $p.MsiUrl | Should Be 'https://github.com/Bluetwinklez/goodbyedpi-tr/releases/download/v1.2.0/goodbyedpi-tr-1.2.0-windows-x64.msi'
+        $p.OzetUrl | Should Be 'https://github.com/Bluetwinklez/goodbyedpi-tr/releases/download/v1.2.0/SHA256SUMS.txt'
+        { Get-GuncellemePaketi 'v1.2.0/../x' } | Should Throw
+    }
+
+    It 'güncelse hiçbir şey indirmez' {
+        Mock Get-SonSurumEtiketi { 'v1.1.1' }
+        Invoke-Guncelle | Should Be $false
+        Assert-MockCalled Invoke-GuncellemeIndirmesi -Times 0 -Exactly -Scope It
+        Assert-MockCalled Invoke-Msiexec -Times 0 -Exactly -Scope It
+    }
+
+    It 'sürüm bilgisi alınamazsa hata verir' {
+        Mock Get-SonSurumEtiketi { $null }
+        { Invoke-Guncelle } | Should Throw
+        Assert-MockCalled Invoke-Msiexec -Times 0 -Exactly -Scope It
+    }
+
+    It 'doğrulanan yeni paketi kurar' {
+        Mock Get-SonSurumEtiketi { 'v1.2.0' }
+        Invoke-Guncelle | Should Be $true
+        $script:Indirilen.Count | Should Be 2
+        Assert-MockCalled Test-MsiKimligi -Times 1 -Exactly -Scope It -ParameterFilter { $Surum -eq '1.2.0' }
+        Assert-MockCalled Invoke-Msiexec -Times 1 -Exactly -Scope It -ParameterFilter { $Msi -like '*goodbyedpi-tr-1.2.0-windows-x64.msi' }
+    }
+
+    It 'hash''i tutmayan paketi kurmaz' {
+        Mock Get-SonSurumEtiketi { 'v1.2.0' }
+        $script:MsiOzet = 'c' * 64
+        { Invoke-Guncelle } | Should Throw
+        Assert-MockCalled Invoke-Msiexec -Times 0 -Exactly -Scope It
+    }
+
+    It 'kimliği tutmayan paketi kurmaz' {
+        Mock Get-SonSurumEtiketi { 'v1.2.0' }
+        Mock Test-MsiKimligi { $false }
+        { Invoke-Guncelle } | Should Throw
+        Assert-MockCalled Invoke-Msiexec -Times 0 -Exactly -Scope It
+    }
+
+    It 'Windows Installer hatasını başarı saymaz' {
+        Mock Get-SonSurumEtiketi { 'v1.2.0' }
+        Mock Invoke-Msiexec { 1603 }
+        { Invoke-Guncelle } | Should Throw
+    }
+
+    It 'hizmet kurulu değilse kopyayı yenilemeye çalışmaz' {
+        Mock Get-Hizmet { $null }
+        Mock Test-Path { throw 'Hizmet yokken yol denetlenmemeli.' }
+        Update-HizmetKopyasi
+        Assert-MockCalled Test-Path -Times 0 -Exactly -Scope It
+    }
+}

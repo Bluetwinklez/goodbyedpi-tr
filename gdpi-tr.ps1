@@ -42,12 +42,13 @@
     .\gdpi-tr.ps1 kategori-kapat -Kategori oyun  bir kategoriyi listeden çıkar ve etkinleştir
     .\gdpi-tr.ps1 kategori-ac -Kategori oyun     kapatılan kategoriyi geri aç
     .\gdpi-tr.ps1 liste-guncelle  engelli alan adı listesini GitHub'dan güncelle
+    .\gdpi-tr.ps1 guncelle        GitHub'daki yeni sürümün MSI'ını SHA256SUMS.txt ile doğrulayıp kurar
     .\gdpi-tr.ps1 bekci           bekçi görevinin çalıştırdığı denetim (elle gerekmez)
 #>
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('menu', 'bul', 'kur', 'kaldir', 'durum', 'duraklat', 'devam', 'doktor', 'test', 'liste-guncelle', 'bekci', 'rapor', 'hiz', 'alan-ekle', 'alan-sil', 'alan-listele', 'kategori-listele', 'kategori-ac', 'kategori-kapat', 'geri-al', 'gunluk', 'neden', 'profil-paylas', 'yedekle', 'geri-yukle')]
+    [ValidateSet('menu', 'bul', 'kur', 'kaldir', 'durum', 'duraklat', 'devam', 'doktor', 'test', 'liste-guncelle', 'bekci', 'rapor', 'hiz', 'alan-ekle', 'alan-sil', 'alan-listele', 'kategori-listele', 'kategori-ac', 'kategori-kapat', 'geri-al', 'gunluk', 'neden', 'profil-paylas', 'yedekle', 'geri-yukle', 'guncelle')]
     [string]$Komut = 'menu',
     [switch]$Eski,
     [switch]$Genel,
@@ -125,6 +126,8 @@ $Script:ProjeUrl = 'https://github.com/Bluetwinklez/goodbyedpi-tr'
 # Yeni sürüm denetimi (durum ve menü). GDPI_TR_GUNCELLEME_DENETIMI=0 ile kapatılır.
 $Script:SurumApiUrl = 'https://api.github.com/repos/Bluetwinklez/goodbyedpi-tr/releases/latest'
 $Script:SurumDenetlendi = $false
+# MSI paketinin değişmez kimliği (packaging/msi/GoodbyeDPI-TR.wxs). guncelle yalnızca bunu kurar.
+$Script:MsiUpgradeCode = '{4E1B7C52-6A0D-4F3B-9C8E-2D5A71B3E9F4}'
 
 # Resmi ValdikSS/GoodbyeDPI sürümü. Zip ve içindeki her dosyanın hash'i elle doğrulandı.
 $Script:Paket = @{
@@ -308,19 +311,19 @@ function Get-YeniSurum {
     if ($env:GDPI_TR_GUNCELLEME_DENETIMI -eq '0') { return $null }
     $onbellek = Read-SurumOnbellegi
     if ($onbellek) { return Get-YeniSurumSonucu $onbellek.etiket $Script:Surum }
-    $etiket = $null
-    $basarili = $false
-    $curl = Get-Curl
-    if ($curl) {
-        $cikti = & $curl --disable -s --proto '=https' --max-redirs 0 --connect-timeout 3 -m 5 `
-            -A "GoodbyeDPI-TR/$Script:Surum" -H 'Accept: application/vnd.github+json' $Script:SurumApiUrl 2>$null
-        if ($LASTEXITCODE -eq 0 -and $cikti) {
-            $etiket = Get-SurumEtiketi ($cikti | Out-String)
-            $basarili = $null -ne $etiket
-        }
-    }
-    Save-SurumOnbellegi $etiket $basarili
+    $etiket = Get-SonSurumEtiketi
+    Save-SurumOnbellegi $etiket ($null -ne $etiket)
     return Get-YeniSurumSonucu $etiket $Script:Surum
+}
+
+function Get-SonSurumEtiketi([int]$Sure = 5) {
+    # GitHub'daki son sürümün etiketi (katı doğrulanmış) ya da $null. Önbelleğe bakmaz.
+    $curl = Get-Curl
+    if (-not $curl) { return $null }
+    $cikti = & $curl --disable -s --proto '=https' --max-redirs 0 --connect-timeout 3 -m $Sure `
+        -A "GoodbyeDPI-TR/$Script:Surum" -H 'Accept: application/vnd.github+json' $Script:SurumApiUrl 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $cikti) { return $null }
+    return Get-SurumEtiketi ($cikti | Out-String)
 }
 
 function Test-KullaniciYoluYonlendirmeli([string[]]$Yollar) {
@@ -416,7 +419,126 @@ function Show-YeniSurum {
     if ($Script:SurumDenetlendi) { return }
     $Script:SurumDenetlendi = $true
     $yeni = Get-YeniSurum
-    if ($yeni) { Uyari "Yeni sürüm var: $($yeni.Surum) - $($yeni.Adres)" }
+    if ($yeni) { Uyari "Yeni sürüm var: $($yeni.Surum) - $($yeni.Adres) ('guncelle' ile kurulur)" }
+}
+
+# --- Güncelleme (MSI) -----------------------------------------------------
+
+function Get-GuncellemePaketi([string]$Etiket) {
+    if ($Etiket -notmatch '^v(\d{1,4}\.\d{1,4}\.\d{1,4})$') { throw "Geçersiz sürüm etiketi: $Etiket" }
+    $surum = $Matches[1]
+    $msi = "goodbyedpi-tr-$surum-windows-x64.msi"
+    $kok = "$Script:ProjeUrl/releases/download/$Etiket"
+    return [pscustomobject]@{ Surum = $surum; Msi = $msi; MsiUrl = "$kok/$msi"; OzetUrl = "$kok/SHA256SUMS.txt" }
+}
+
+function Get-OzetDegeri([string]$Metin, [string]$Ad) {
+    # sha256sum biçimi: "<64 hex>  <ad>" (ikili kipte "*<ad>"). Ad tam bir kez geçmeli.
+    $bulunan = @(foreach ($satir in ($Metin -split "`r?`n")) {
+        if ($satir -match ('^([0-9a-fA-F]{64}) [ *]' + [regex]::Escape($Ad) + '$')) { $Matches[1].ToLowerInvariant() }
+    })
+    if ($bulunan.Count -ne 1) { return $null }
+    return $bulunan[0]
+}
+
+function Invoke-GuncellemeIndirmesi([string]$Url, [string]$Hedef, [int64]$EnFazlaBayt) {
+    # GitHub indirmeleri objects.githubusercontent.com'a yönlenir; yalnızca https izlenir.
+    $curl = Get-Curl
+    if (-not $curl) { throw 'Windows curl.exe bulunamadı; güncelleme indirilemedi.' }
+    & $curl --disable -sSfL --proto '=https' --proto-redir '=https' --max-redirs 5 --connect-timeout 10 -m 300 `
+        --max-filesize $EnFazlaBayt -A "GoodbyeDPI-TR/$Script:Surum" -o $Hedef $Url 2>$null
+    if ($LASTEXITCODE -ne 0) { throw "İndirilemedi ($LASTEXITCODE): $Url" }
+}
+
+function Get-MsiOzelligi($Veritabani, [string]$Ad) {
+    $gorunum = $Veritabani.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $Veritabani, @([string]"SELECT Value FROM Property WHERE Property='$Ad'"))
+    try {
+        $null = $gorunum.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $gorunum, $null)
+        $satir = $gorunum.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $gorunum, $null)
+        if (-not $satir) { return $null }
+        return [string]$satir.GetType().InvokeMember('StringData', 'GetProperty', $null, $satir, @([int]1))
+    } finally {
+        $null = $gorunum.GetType().InvokeMember('Close', 'InvokeMethod', $null, $gorunum, $null)
+    }
+}
+
+function Test-MsiKimligi([string]$Yol, [string]$Surum) {
+    # Hash'i tutan paket yine de bu programın beklenen sürümü olmalı.
+    $kurucu = New-Object -ComObject WindowsInstaller.Installer
+    $vt = $kurucu.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $kurucu, @([string]$Yol, [int]0))
+    try {
+        $beklenen = [ordered]@{ ProductName = 'GoodbyeDPI-TR'; Manufacturer = 'Bluetwinklez'; ProductVersion = $Surum; UpgradeCode = $Script:MsiUpgradeCode }
+        foreach ($ad in $beklenen.Keys) {
+            if ((Get-MsiOzelligi $vt $ad) -ne $beklenen[$ad]) { return $false }
+        }
+        return $true
+    } finally {
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($vt)
+    }
+}
+
+function Invoke-Msiexec([string]$Msi) {
+    $p = Start-Process -FilePath (Join-Path $Script:SistemDizini 'msiexec.exe') -ArgumentList @('/i', "`"$Msi`"", '/passive', '/norestart') -Wait -PassThru
+    return $p.ExitCode
+}
+
+function Invoke-Guncelle {
+    Baslik 'Güncelleme'
+    $etiket = Get-SonSurumEtiketi -Sure 15
+    if (-not $etiket) { throw 'Son sürüm bilgisi alınamadı (internet veya GitHub erişimi yok).' }
+    if (-not (Get-YeniSurumSonucu $etiket $Script:Surum)) {
+        Basari "Zaten güncel ($Script:Surum; GitHub'daki son sürüm $etiket)."
+        return $false
+    }
+    $paket = Get-GuncellemePaketi $etiket
+    Yaz "  $etiket indiriliyor..."
+    $dizin = Join-Path ([IO.Path]::GetTempPath()) ('gdpi-guncelle-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $dizin | Out-Null
+    try {
+        $ozetYolu = Join-Path $dizin 'SHA256SUMS.txt'
+        Invoke-GuncellemeIndirmesi $paket.OzetUrl $ozetYolu 65536
+        $beklenen = Get-OzetDegeri ([IO.File]::ReadAllText($ozetYolu)) $paket.Msi
+        if (-not $beklenen) { throw "SHA256SUMS.txt, $($paket.Msi) için tek bir özet içermiyor." }
+        $msi = Join-Path $dizin $paket.Msi
+        Invoke-GuncellemeIndirmesi $paket.MsiUrl $msi 64MB
+        # Dosya doğrulamadan kuruluma kadar açık tutulur: başkası yazamaz, silemez, değiştiremez.
+        $kilit = [IO.File]::Open($msi, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+        try {
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try {
+                $gercek = ([BitConverter]::ToString($sha.ComputeHash($kilit))).Replace('-', '').ToLowerInvariant()
+            } finally {
+                $sha.Dispose()
+            }
+            if ($gercek -ne $beklenen) { throw "İndirilen paketin SHA-256'sı tutmuyor ($gercek). Kurulmadı." }
+            if (-not (Test-MsiKimligi $msi $paket.Surum)) { throw 'Paketin kimliği (ad, yayımcı, sürüm, UpgradeCode) beklenen gibi değil. Kurulmadı.' }
+            Yaz '  Paket doğrulandı; Windows Installer çalışıyor...'
+            $kod = Invoke-Msiexec $msi
+        } finally {
+            $kilit.Dispose()
+        }
+        if ($kod -eq 1602) { throw 'Güncelleme iptal edildi.' }
+        if ($kod -notin 0, 3010) { throw "Windows Installer başarısız oldu (çıkış kodu $kod)." }
+        Basari "GoodbyeDPI-TR $etiket kuruldu."
+        if ($kod -eq 3010) { Uyari 'Güncellemeyi tamamlamak için bilgisayarı yeniden başlatın.' }
+        return $true
+    } finally {
+        Remove-Item -LiteralPath $dizin -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Update-HizmetKopyasi {
+    # MSI yalnızca yöneticiyi günceller; kurulu hizmetin kopyası yeni yöneticinin "kur"uyla yenilenir
+    # (aynı kayıtlı ayar, internet denetimi ve geri alma ile).
+    if (-not (Get-Hizmet $Script:HizmetAdi)) { return }
+    $yeni = Join-Path $Script:ProgramFilesDizini 'Bluetwinklez\GoodbyeDPI-TR\gdpi-tr.ps1'
+    if (-not (Test-Path -LiteralPath $yeni -PathType Leaf)) {
+        Uyari "Yeni yönetici bulunamadı: $yeni. Hizmeti menüden 1 ile yenileyin."
+        return
+    }
+    Yaz '  Kurulu hizmet yeni sürümle yenileniyor...'
+    & (Join-Path $Script:SistemDizini 'WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $yeni kur
+    if ($LASTEXITCODE -ne 0) { throw "Hizmet yenilenemedi ($LASTEXITCODE). Önceki kurulum geri yüklendi; menüden 1 ile yeniden deneyin." }
 }
 
 function ConvertFrom-JsonNesnesi([string]$Metin) {
@@ -4015,6 +4137,7 @@ function Show-Menu {
         Yaz '  11) Hız ve teşhis menüsü (ölçüm, A/B, DNS, öneriler, indirme)'
         Yaz '  12) Alan adı listeleri (özel liste, kategoriler)'
         Yaz '  13) Önceki profil/DNS ayarına dön'
+        Yaz '  14) Yeni sürümü indir ve kur (guncelle)'
         Yaz '  0) Çıkış'
         $s = Read-Host 'Seçim'
         try {
@@ -4048,6 +4171,7 @@ function Show-Menu {
                 '11' { Show-HizMenu }
                 '12' { Show-AlanMenu }
                 '13' { Invoke-KilitliIslem { Invoke-GeriAl | Out-Null } }
+                '14' { if (Invoke-Guncelle) { Update-HizmetKopyasi } }
                 '0' { return }
             }
         } catch {
@@ -4158,6 +4282,8 @@ function Main {
             'doktor' { Invoke-Doktor }
             'gunluk' { Invoke-Gunluk -Son $Son }
             'profil-paylas' { Invoke-ProfilPaylas }
+            # Kilit dışında: yenilemeyi yapan "kur" aynı kilidi kendisi alır.
+            'guncelle' { if (Invoke-Guncelle) { Update-HizmetKopyasi } }
             'yedekle' { Invoke-Yedekle -Dosya $Dosya | Out-Null }
             'geri-yukle' { Invoke-KilitliIslem { Invoke-GeriYukle -Dosya $Dosya -Onizleme:$Onizleme | Out-Null } }
             'neden' {

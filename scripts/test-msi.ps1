@@ -74,7 +74,9 @@ function Assert-Kurulu([string]$Surum) {
         throw 'Paketteki GoodbyeDPI zip''i resmi sürümle aynı değil.'
     }
     # İkililer zip dışında, açık hâlde kurulmamalı (hizmeti yalnızca "kur" kurar).
-    $acikIkililer = @(Get-ChildItem -LiteralPath $kurulum -Recurse -Include *.sys, 'goodbyedpi.exe', 'WinDivert.dll' -File)
+    # (-Include, -LiteralPath ile PS 5.1'de yok sayılır; ad burada süzülür.)
+    $acikIkililer = @(Get-ChildItem -LiteralPath $kurulum -Recurse -File |
+        Where-Object { $_.Extension -eq '.sys' -or $_.Name -in 'goodbyedpi.exe', 'WinDivert.dll' })
     if ($acikIkililer) { throw "MSI açık ikili dosya kurmamalı: $($acikIkililer.FullName -join ', ')" }
 
     $hatalar = $null

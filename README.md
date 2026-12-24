@@ -88,7 +88,7 @@ All `hiz` modes support **`-Json`** for structured output (only `-AB` requires e
 | `.\gdpi-tr.ps1 kategori-kapat -Kategori oyun` | Admin | Exclude a category from the active list (refused if a saved test target is in it) |
 | `.\gdpi-tr.ps1 kategori-ac -Kategori oyun` | Admin | Re-enable a category |
 
-> **Interactive menu (`GoodbyeDPI-TR.cmd`):** Options **1–10** cover setup, status, doctor, list refresh, uninstall, pause (**8**), resume (**9**), and privacy report (**10**). Option **11** opens the **Speed & Diagnostics submenu**, and option **12** opens the **Domain Lists submenu** (custom domains and categories), and option **13** returns to the previous profile/DNS.
+> **Interactive menu (`GoodbyeDPI-TR.cmd`):** Options **1–10** cover setup, status, doctor, list refresh, uninstall, pause (**8**), resume (**9**), and privacy report (**10**). Option **11** opens the **Speed & Diagnostics submenu**, **12** opens the **Domain Lists submenu** (custom domains and categories), **13** returns to the previous profile/DNS and **14** downloads and installs the latest release.
 
 Set `GDPI_TR_GUNCELLEME_DENETIMI=0` to disable the release check in `durum` and the menu. The check only reports a newer version; it never downloads or installs anything.
 

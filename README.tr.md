@@ -144,9 +144,9 @@ GoodbyeDPI-TR telemetri göndermez, hesap gerektirmez. Bağlandığı adresler:
 
 | Adres | Ne zaman | Karşı taraf ne öğrenir |
 |---|---|---|
-| `github.com`, `objects.githubusercontent.com` | `kur`: sabitlenmiş GoodbyeDPI arşivinin indirilmesi | IP adresiniz |
+| `github.com`, `objects.githubusercontent.com` | `kur`: sabitlenmiş GoodbyeDPI arşivinin indirilmesi; `guncelle`: yeni sürümün indirilmesi | IP adresiniz |
 | `raw.githubusercontent.com` | `liste-guncelle` ve bekçinin günlük liste güncellemesi | IP adresiniz |
-| `api.github.com` | `durum` ve menü: yeni sürüm denetimi, günde en çok bir kez (`GDPI_TR_GUNCELLEME_DENETIMI=0` ile kapatılır) | IP adresiniz |
+| `api.github.com` | `durum` ve menü: yeni sürüm denetimi, günde en çok bir kez (`GDPI_TR_GUNCELLEME_DENETIMI=0` ile kapatılır); `guncelle`: her çalıştırmada | IP adresiniz |
 | `ipinfo.io` | `bul`/`kur` (ve bekçinin yeniden taraması): bilinen profili önce denemek için İSS'in AS numarası | IP adresiniz ve İSS'iniz |
 | Quad9 `9.9.9.10`, OpenDNS `208.67.222.222`, Yandex `77.88.8.8` | `bul`, `kur`, `hiz -DnsSirala` ve bekçi: DNS adaylarının ölçümü | Test alan adları |
 | Seçilen DNS sunucusu | Hizmet çalıştığı sürece: listedeki alan adlarının DNS sorguları oraya yönlendirilir | Listedeki alan adları için her DNS sorgusu |

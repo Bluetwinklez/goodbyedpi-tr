@@ -28,11 +28,11 @@ Türkiye ağ koşulları için [GoodbyeDPI](https://github.com/ValdikSS/GoodbyeD
 
 ## Hızlı Başlangıç
 
-1. [Releases](https://github.com/Bluetwinklez/goodbyedpi-tr/releases) sayfasından son sürüm ZIP dosyasını ve `.zip.sha256` özetini indirin.
-2. İndirilen ZIP dosyasını PowerShell'de doğrulayın:
+1. [Releases](https://github.com/Bluetwinklez/goodbyedpi-tr/releases) sayfasından son sürüm ZIP dosyasını ve `SHA256SUMS.txt` dosyasını indirin.
+2. İndirilen ZIP dosyasını PowerShell'de doğrulayın (özet, `SHA256SUMS.txt` içindeki ZIP satırıyla aynı olmalı):
    ```powershell
    Get-FileHash -Algorithm SHA256 .\GoodbyeDPI-TR-vX.Y.Z.zip
-   Get-Content .\GoodbyeDPI-TR-vX.Y.Z.zip.sha256
+   Get-Content .\SHA256SUMS.txt
    ```
 3. Klasöre çıkarıp **`GoodbyeDPI-TR.cmd`** dosyasına çift tıklayın (yönetici izni ister).
 4. Menüden **1) Çalışan ayarı bul ve kur (önerilen)** seçeneğini seçin.

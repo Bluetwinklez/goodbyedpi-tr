@@ -14,11 +14,11 @@ A Windows installation, diagnostics, and service manager for [GoodbyeDPI](https:
 
 ## Quick Start
 
-1. Download the latest release ZIP and `.zip.sha256` from [Releases](https://github.com/Bluetwinklez/goodbyedpi-tr/releases).
-2. Verify the archive hash in PowerShell:
+1. Download the latest release ZIP and `SHA256SUMS.txt` from [Releases](https://github.com/Bluetwinklez/goodbyedpi-tr/releases).
+2. Verify the archive hash in PowerShell (it must match the ZIP's line in `SHA256SUMS.txt`):
    ```powershell
    Get-FileHash -Algorithm SHA256 .\GoodbyeDPI-TR-vX.Y.Z.zip
-   Get-Content .\GoodbyeDPI-TR-vX.Y.Z.zip.sha256
+   Get-Content .\SHA256SUMS.txt
    ```
 3. Extract the archive and double-click **`GoodbyeDPI-TR.cmd`** (requests administrator elevation).
 4. Choose **1) Find working settings and install** from the menu.
